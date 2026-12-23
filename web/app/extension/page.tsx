@@ -1,8 +1,9 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { PageHead } from '@/components/bits'
+import { Copy } from '@/components/Copy'
 import { Installed } from '@/components/Installed'
-import { STORE } from '@/lib/config'
+import { SITE, STORE } from '@/lib/config'
 
 export const metadata: Metadata = { title: 'Browser extension', description: 'Adds the lock to Solana transactions before your wallet shows them, and warns you when it cannot.' }
 export default function Page() {
@@ -11,9 +12,11 @@ export default function Page() {
       <PageHead label="Browser extension" title="The lock, before your wallet opens.">
         <p className="lead">It works next to Phantom and other Solana wallets, in Chrome, Edge, Brave and other browsers built on Chrome.</p>
         <div className="cta">
-          {STORE ? <a className="btn btn-ink" href={STORE} rel="noreferrer">Add to browser</a> : <a className="btn btn-ink" href="/clavis-extension.zip" download>Download the extension</a>}
+          {STORE ? <a className="btn btn-ink on-computer" href={STORE} rel="noreferrer">Add to browser</a> : <a className="btn btn-ink on-computer" href="/clavis-extension.zip" download>Download the extension</a>}
+          <Copy className="btn btn-ink on-phone" text={`${SITE}/extension`} label="Copy the link" />
           <Installed />
         </div>
+        <p className="on-phone">Phones cannot run browser extensions. Open the link in Chrome on your computer.</p>
       </PageHead>
       <section className="band tight">
         <div className="wrap">
@@ -57,7 +60,7 @@ export default function Page() {
       {!STORE && (
         <section className="band paper tight">
           <div className="wrap">
-            <h2 className="h2s">Install it</h2>
+            <h2 className="h2s">Install it on your computer</h2>
             <ol className="how-l four">
               <li><b>Download and unzip</b><p>Put the folder somewhere it can stay.</p></li>
               <li><b>Open the extensions page</b><p>Type <span className="mono">chrome://extensions</span> into the address bar.</p></li>

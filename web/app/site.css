@@ -635,3 +635,6 @@ footer .f2 p{max-width:56em}
   .cell{padding:0 8px 0 12px;gap:9px}.cell .t{white-space:normal}
 }
 @media (prefers-reduced-motion:reduce){.leaf{transition-duration:.01s}.js [data-r]{transition-duration:.01s}}
+/* a phone or tablet cannot run a browser extension: it gets the link for the computer instead of the file */
+.on-phone{display:none}
+@media (hover:none) and (pointer:coarse){.on-computer{display:none}.btn.on-phone{display:inline-flex}p.on-phone{display:block;margin-top:16px;font-size:15px;max-width:34ch}}
