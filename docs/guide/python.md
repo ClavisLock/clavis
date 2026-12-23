@@ -1,7 +1,7 @@
 # Python
 
 ```bash
-pip install clavis-sdk
+pip install "git+https://github.com/ClavisLock/clavis.git#subdirectory=packages/python"
 ```
 
 Python 3.10 or newer. It needs no other package. It reads and writes the same `clavis.lock` as the JavaScript tools, and it makes the same bytes.

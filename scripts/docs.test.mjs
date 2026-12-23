@@ -55,7 +55,8 @@ const env = dir => ({ PATH: `${join(dir, 'bin')}:${process.env.PATH}`, HOME: dir
 const run = (dir, file, args) =>
   new Promise(done => execFile(file, args, { cwd: dir, env: env(dir), timeout: 60_000 }, (error, stdout, stderr) => done({ code: error ? (error.code ?? 1) : 0, stdout, stderr })))
 
-const names = { npm: JSON.parse(readFileSync(join(root, 'packages/sdk/package.json'))).name, pip: /^name = "(.+)"$/m.exec(readFileSync(join(root, 'packages/python/pyproject.toml'), 'utf8'))[1] }
+const names = { npm: JSON.parse(readFileSync(join(root, 'packages/sdk/package.json'))).name }
+const repository = 'https://github.com/ClavisLock/clavis.git'
 
 for (const { page, n, lang, code: written } of blocks)
   test(`${page} example ${n} (${lang || 'no language'})`, async () => {
@@ -63,7 +64,9 @@ for (const { page, n, lang, code: written } of blocks)
     const code = written.replaceAll(REAL, stack.app)
     switch (lang) {
       case 'bash': {
-        for (const m of code.matchAll(/^(npm|pip) install (?:--global )?(\S+)$/gm)) assert.equal(m[2], names[m[1]])
+        for (const m of code.matchAll(/^npm install (?:--global )?(\S+)$/gm)) assert.equal(m[1], names.npm)
+        // the Python package is not on PyPI, so it has to come from this repository
+        for (const m of code.matchAll(/^pip install (\S+)$/gm)) assert.equal(m[1], `"git+${repository}#subdirectory=packages/python"`)
         const left = code.replace(/^(npm|pip) install .*$/gm, '').trim()
         if (!left) return
         if (!left.includes('approve') && left.includes('clavis') && !left.startsWith('curl')) await run(dir, 'sh', ['-c', `clavis approve ${stack.app} --yes`])

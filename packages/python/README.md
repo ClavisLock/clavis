@@ -3,7 +3,7 @@
 A lock for Solana apps. Only runs the code you approved.
 
 ```bash
-pip install clavis-sdk
+pip install "git+https://github.com/ClavisLock/clavis.git#subdirectory=packages/python"
 ```
 
 ```python

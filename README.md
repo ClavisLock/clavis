@@ -116,8 +116,8 @@ opinion about an app or a team, and it is computed by [fixed rules](docs/specs/c
 | **API and webhooks** | everybody | the whole feed, open and without a key. [API](docs/guide/api.md) · [Webhooks](docs/guide/webhooks.md) |
 
 > [!NOTE]
-> The packages `clavis-sdk` and `clavis-mcp` are not on npm or PyPI yet. Until they are, build them from this
-> repository as shown under [Run it](#run-it).
+> `clavis-sdk` and `clavis-mcp` are on npm. Install the SDK with `npm install clavis-sdk`. The Python package
+> installs straight from this repository, the command is in its [guide](docs/guide/python.md).
 
 **Lock everything a key signs.** What the function signs is locked first. If that is not possible it throws, and nothing
 is signed.
