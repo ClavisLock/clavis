@@ -39,13 +39,15 @@ export class Perks {
     return { pass: `${wallet}.${until}.${this.mac(`${wallet}.${until}`)}`, until }
   }
 
-  /** True when the pass was made by us and has not run out. */
-  check(pass: unknown): boolean {
-    if (!this.on || typeof pass !== 'string') return false
+  /** The wallet of a pass that was made by us and has not run out. */
+  holder(pass: unknown): string | null {
+    if (!this.on || typeof pass !== 'string') return null
     const [wallet, until, mac] = pass.split('.')
-    if (!wallet || !until || !mac || Number(until) < now()) return false
+    if (!wallet || !until || !mac || Number(until) < now()) return null
     const a = Buffer.from(mac)
     const b = Buffer.from(this.mac(`${wallet}.${until}`))
-    return a.length === b.length && timingSafeEqual(a, b)
+    return a.length === b.length && timingSafeEqual(a, b) ? wallet : null
   }
+
+  check = (pass: unknown): boolean => this.holder(pass) !== null
 }

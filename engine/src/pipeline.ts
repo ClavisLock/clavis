@@ -513,7 +513,8 @@ export class Pipeline {
   }
 
   /** Somebody opened the page of an app: do its work first. */
-  async asked(program: string): Promise<boolean> {
+  /** `first` is for holders of the token: their app is read before everything else that waits. */
+  async asked(program: string, first = false): Promise<boolean> {
     let app = this.app(program)
     if (!app) return false
     this.db.prepare('update programs set asked_at = ? where program = ?').run(now(), program)
@@ -521,14 +522,16 @@ export class Pipeline {
     // Somebody who opens the pages of all apps, one after another, must not stand in front of a real change. The second line is
     // for apps nobody was seen using, and it has an end. Whoever opens the page again asks again.
     const known = app.used > 0
-    if (!known && (this.db.prepare("select count(*) n from jobs j join programs p on p.program = j.key where j.kind = 'save' and p.used = 0").get() as { n: number }).n > 300) return true
-    if (!this.hashAt(program, app.slot)) this.jobs.add('save', program, known ? 0 : 2)
-    if (!app.history_at) this.jobs.add('history', program, known ? 1 : 3)
-    if (app.authority && !this.db.prepare('select 1 from holders where authority = ?').get(app.authority)) this.jobs.add('holder', app.authority, known ? 1 : 3)
+    if (!first && !known && (this.db.prepare("select count(*) n from jobs j join programs p on p.program = j.key where j.kind = 'save' and p.used = 0").get() as { n: number }).n > 300) return true
+    if (!this.hashAt(program, app.slot)) this.jobs.add('save', program, first ? -1 : known ? 0 : 2)
+    if (!app.history_at) this.jobs.add('history', program, first ? -1 : known ? 1 : 3)
+    if (app.authority && !this.db.prepare('select 1 from holders where authority = ?').get(app.authority)) this.jobs.add('holder', app.authority, first ? -1 : known ? 1 : 3)
     if (!this.db.prepare("select 1 from sources where program = ? and kind in ('verified', 'asked')").get(program)) {
-      this.jobs.add('sources', program, known ? 1 : 3)
+      this.jobs.add('sources', program, first ? -1 : known ? 1 : 3)
       this.db.prepare("insert or replace into sources (program, kind, body, seen_at) values (?, 'asked', '1', ?)").run(program, now())
     }
+    // work on the changes of this app that is waiting already moves up too
+    if (first) this.db.prepare("update jobs set priority = -1 where (kind = 'rebuild' and key like ? || ':%') or (kind in ('compare', 'replay', 'explain') and key in (select cast(id as text) from events where program = ?))").run(program, program)
     app = undefined
     return true
   }

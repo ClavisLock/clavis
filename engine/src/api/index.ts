@@ -34,6 +34,8 @@ export function createApi(engine: Engine, options: { post?: Post; push?: PushSen
   const fair = new Fairness(config.requestsPerMinute)
   /** Opening the page of an app nobody opened before makes work for the engine. This keeps one visitor from filling the queue. */
   const work = new Fairness(30)
+  /** Apps one holder can put in front of everything else in a minute. Plenty for a person, too few to hold up real changes. */
+  const front = new Fairness(20)
   /** What one visitor can have kept here: a few megabytes, given back over a day. No team or alert list comes near it. */
   const keeps = new Fairness(6_000_000, undefined, 1440)
   const toKeep = async (r: Request, max?: number) => {
@@ -67,7 +69,9 @@ export function createApi(engine: Engine, options: { post?: Post; push?: PushSen
     return out
   }
   const ask = async (r: Request, program: string) => {
-    if (holder(r) || !work.take(who(r), 1, site(r) ? 2 : 1)) await engine.pipeline.asked(program)
+    const wallet = perks.holder(r.headers['x-clavis-holder'])
+    if (wallet && !front.take(wallet, 1)) await engine.pipeline.asked(program, true)
+    else if (wallet || !work.take(who(r), 1, site(r) ? 2 : 1)) await engine.pipeline.asked(program)
   }
 
   router.on('GET', '/', () => ({ body: { name: 'Clavis read API', docs: `${config.siteUrl}/docs/api` } }))

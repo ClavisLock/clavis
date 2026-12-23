@@ -311,6 +311,20 @@ describe('token and holders', () => {
     for (let i = 0; i < 40; i++) ok += (await get('/v1/feed', { ...from('5.5.5.5'), 'x-clavis-holder': pass })).status === 200 ? 1 : 0
     expect(ok).toBe(40)
     expect((await Promise.all(Array.from({ length: 20 }, () => get('/v1/feed', { ...from('5.5.5.6'), 'x-clavis-holder': `${pass.slice(0, -1)}${pass.endsWith('0') ? '1' : '0'}` })))).some(r => r.status === 429)).toBe(true)
+    // the app a holder opens stands in front of real changes, an app opened by somebody else does not
+    const add = engine.db.prepare('insert into programs (program, pda, slot, authority, first_seen) values (?, ?, 9, null, 1)')
+    const [mine, other] = [wallet('of a holder'), wallet('of a visitor')]
+    for (const p of [mine, other]) add.run(p, `pda ${p}`)
+    const place = (p: string) => (engine.db.prepare("select min(priority) n from jobs where key = ?").get(p) as { n: number }).n
+    await get(`/v1/apps/${other}`, from('7.7.7.7'))
+    await get(`/v1/apps/${mine}`, { ...from('7.7.7.8'), 'x-clavis-holder': pass })
+    expect(place(mine)).toBe(-1)
+    expect(place(other)).toBeGreaterThan(1)
+    // with an end, so that one holder cannot hold up everybody
+    const many = Array.from({ length: 60 }, (_, i) => wallet(`queue ${i}`))
+    for (const p of many) add.run(p, `pda ${p}`)
+    for (const p of many) await get(`/v1/apps/${p}`, { ...from('7.7.7.9'), 'x-clavis-holder': pass })
+    expect(many.filter(p => place(p) === -1).length).toBeLessThan(25)
   })
 })
 
