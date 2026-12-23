@@ -1,0 +1,39 @@
+# never public
+designs/
+private/
+/tests/
+.env
+.env.*
+*.db
+*.db-*
+*.sqlite*
+versions/
+data/
+*.so
+*.keypair.json
+test-ledger/
+# build output
+node_modules/
+dist/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+__pycache__/
+*.egg-info/
+.venv/
+build/
+.DS_Store
+._*
+*.log
+
+# GitHub runs this file as it is
+!action/dist/
+
+# made by web/scripts/prepare.mjs
+web/public/photos/
+web/generated/
+# made by extension/scripts/build.mjs
+web/public/clavis-extension.zip
+.next-test/

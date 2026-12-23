@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Clavis",
+  "version": "0.1.0",
+  "description": "A lock for Solana apps. Your transactions only run the code you approved.",
+  "minimum_chrome_version": "120",
+  "icons": { "16": "icon-16.png", "32": "icon-32.png", "48": "icon-48.png", "128": "icon-128.png" },
+  "action": { "default_popup": "popup.html", "default_title": "Clavis", "default_icon": { "16": "icon-16.png", "32": "icon-32.png" } },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "background": { "service_worker": "worker.js" },
+  "content_scripts": [
+    { "matches": ["http://*/*", "https://*/*"], "js": ["page.js"], "run_at": "document_start", "all_frames": true, "match_origin_as_fallback": true, "world": "MAIN" },
+    { "matches": ["http://*/*", "https://*/*"], "js": ["bridge.js"], "run_at": "document_start", "all_frames": true, "match_origin_as_fallback": true }
+  ],
+  "permissions": ["storage", "activeTab"],
+  "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"]
+}

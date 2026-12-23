@@ -1,0 +1,12 @@
+.git
+**/node_modules
+**/dist
+**/.next
+**/.next-test
+**/*.db*
+**/.env*
+!action/dist
+designs
+private
+tests
+engine/data

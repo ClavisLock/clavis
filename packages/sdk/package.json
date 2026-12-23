@@ -1,0 +1,36 @@
+{
+  "name": "clavis-sdk",
+  "version": "0.1.0",
+  "description": "A lock for Solana apps. Only runs the code you approved.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Clavis",
+  "homepage": "https://github.com/ClavisLock/clavis#readme",
+  "repository": { "type": "git", "url": "git+https://github.com/ClavisLock/clavis.git", "directory": "packages/sdk" },
+  "bugs": "https://github.com/ClavisLock/clavis/issues",
+  "keywords": ["solana", "transaction", "upgrade", "approval", "lighthouse", "agent"],
+  "engines": { "node": ">=20.10" },
+  "bin": { "clavis": "./dist/cli.js" },
+  "files": ["dist", "README.md", "LICENSE"],
+  "sideEffects": false,
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./node": { "types": "./dist/node.d.ts", "default": "./dist/node.js" }
+  },
+  "scripts": {
+    "build": "tsup && node scripts/types.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": { "@noble/curves": "^1.9.7", "@noble/hashes": "^1.8.0" },
+  "devDependencies": {
+    "@clavis/core": "0.1.0",
+    "@solana/kit": "^8.7.0",
+    "@solana/web3.js": "^1.98.4",
+    "@types/node": "^22.15.0",
+    "litesvm": "^1.6.5",
+    "tsup": "^8.5.0",
+    "typescript": "^5.9.2",
+    "vitest": "^4.0.0"
+  }
+}

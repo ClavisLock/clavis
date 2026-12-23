@@ -1,0 +1,27 @@
+name: Clavis lock file check
+description: Checks that every Solana app in clavis.lock still runs the code you approved, and lists every approval a pull request changes.
+author: Clavis
+branding: { icon: lock, color: green }
+inputs:
+  file:
+    description: The lock file to check
+    default: clavis.lock
+  node:
+    description: Your own Solana node. Free public nodes are used when this is empty.
+    default: ''
+  api:
+    description: Another Clavis engine
+    default: ''
+  on-change:
+    description: What to do when an app no longer runs the approved code, fail or warn
+    default: fail
+outputs:
+  ok:
+    description: true when every app runs the approved code
+  changed-apps:
+    description: Addresses of apps that are not what was approved, with commas between them
+  changed-approvals:
+    description: How many approvals this pull request changes
+runs:
+  using: node24
+  main: dist/index.js

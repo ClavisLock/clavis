@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "clavis-sdk"
+version = "0.1.0"
+description = "A lock for Solana apps. Only runs the code you approved."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Clavis" }]
+keywords = ["solana", "transaction", "upgrade", "approval", "lighthouse", "agent"]
+classifiers = ["Programming Language :: Python :: 3", "Typing :: Typed"]
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/ClavisLock/clavis"
+Issues = "https://github.com/ClavisLock/clavis/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["clavis_sdk"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,32 @@
+{
+  "name": "@clavis/engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "start": "node --import tsx src/main.ts",
+    "dev": "node --import tsx --watch src/main.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:token": "node --import tsx test/token.validator.ts",
+    "quality": "node --import tsx scripts/quality.ts"
+  },
+  "dependencies": {
+    "@clavis/core": "0.1.0",
+    "@noble/curves": "^1.9.7",
+    "@noble/hashes": "^1.8.0",
+    "@solana/kit": "^8.7.0",
+    "better-sqlite3": "^12.4.1",
+    "litesvm": "^1.6.5",
+    "tsx": "^4.20.0",
+    "web-push": "^3.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^22.15.0",
+    "@types/web-push": "^3.6.4",
+    "typescript": "^5.9.2",
+    "vitest": "^4.0.0"
+  }
+}

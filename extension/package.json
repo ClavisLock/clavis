@@ -1,0 +1,20 @@
+{
+  "name": "@clavis/extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Adds the lock to transactions before your wallet shows them.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/*.test.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": { "clavis-sdk": "^0.1.0" },
+  "devDependencies": {
+    "@solana/web3.js": "^1.98.4",
+    "@types/chrome": "^0.1.24",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.2"
+  }
+}

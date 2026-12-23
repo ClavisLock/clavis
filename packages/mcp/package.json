@@ -1,0 +1,19 @@
+{
+  "name": "clavis-mcp",
+  "version": "0.1.0",
+  "description": "Lets an AI agent check Solana apps, read what changed and lock transactions to the code you approved.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Clavis",
+  "homepage": "https://github.com/ClavisLock/clavis#readme",
+  "repository": { "type": "git", "url": "git+https://github.com/ClavisLock/clavis.git", "directory": "packages/mcp" },
+  "bugs": "https://github.com/ClavisLock/clavis/issues",
+  "keywords": ["mcp", "solana", "agent", "transaction", "approval"],
+  "engines": { "node": ">=20.10" },
+  "bin": { "clavis-mcp": "./dist/main.js" },
+  "files": ["dist", "README.md", "LICENSE"],
+  "exports": { ".": { "types": "./dist/server.d.ts", "default": "./dist/server.js" } },
+  "scripts": { "build": "rm -rf dist && tsc -p tsconfig.build.json", "test": "vitest run", "typecheck": "tsc -p tsconfig.json --noEmit" },
+  "dependencies": { "@modelcontextprotocol/sdk": "^1.32.0", "clavis-sdk": "0.1.0", "zod": "^4.6.7" },
+  "devDependencies": { "@types/node": "^22.15.0", "typescript": "^5.9.2", "vitest": "^4.0.0" }
+}

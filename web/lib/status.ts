@@ -1,0 +1,41 @@
+'use client'
+import { type Approval, type AppState, type AppStatus, compareApproval, measureSlotMs, readStates } from 'clavis-sdk'
+import { useCallback, useEffect, useState } from 'react'
+import { rpc } from './client'
+
+export interface Checked {
+  approval: Approval
+  state: AppState
+  status: AppStatus
+}
+export const fine = (s: AppStatus) => s.status === 'same' || s.status === 'accepted'
+
+/** Compares approvals with Solana now, and again every minute while the page is open. */
+export function useChecks(list: Approval[] | null): { checks: Checked[] | null; error: boolean; at: number; again: () => void } {
+  const [result, set] = useState<{ of: Approval[]; checks: Checked[]; at: number } | null>(null)
+  const [error, setError] = useState(false)
+  const [round, again] = useState(0)
+  useEffect(() => {
+    if (!list?.length) return
+    let off = false
+    const run = async () => {
+      try {
+        const node = rpc()
+        const [states, slot, slotMs] = await Promise.all([readStates(node, [...new Set(list.map(a => a.program))]), node.call<number>('getSlot', [{ commitment: 'confirmed' }]), list.some(a => a.rule.code === 'wait') ? measureSlotMs(node) : undefined])
+        if (off) return
+        set({ of: list, at: Date.now(), checks: list.map(approval => ({ approval, state: states.get(approval.program)!, status: compareApproval(approval, states.get(approval.program)!, { slot, ...(slotMs ? { slotMs } : {}) }) })) })
+        setError(false)
+      } catch {
+        if (!off) setError(true)
+      }
+    }
+    void run()
+    const t = setInterval(run, 60_000)
+    return () => {
+      off = true
+      clearInterval(t)
+    }
+  }, [list, round])
+  const checks = !list ? null : !list.length ? [] : result ? result.checks.filter(c => list.includes(c.approval)) : null
+  return { checks, error, at: result?.at ?? 0, again: useCallback(() => again(n => n + 1), []) }
+}

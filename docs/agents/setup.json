@@ -1,0 +1,7 @@
+{
+  "claude": { "name": "Claude", "file": "CLAUDE.md", "steps": ["Add the MCP server with the line below, or in the connector settings of the desktop app.", "Put the rules into CLAUDE.md in your project, or into the instructions of a Claude project."], "command": "claude mcp add clavis -- npx -y clavis-mcp" },
+  "chatgpt": { "name": "ChatGPT", "file": "Project instructions", "steps": ["Put the rules into the instructions of a project or of your own GPT.", "ChatGPT in the browser cannot start a program on your computer. Let it write the transaction, then lock it with the command below before you sign."], "command": "clavis lock transaction.txt > locked.txt" },
+  "cursor": { "name": "Cursor", "file": ".cursor/rules/clavis.mdc", "steps": ["Put the JSON below into .cursor/mcp.json in your project.", "Save the rules as .cursor/rules/clavis.mdc."], "command": "{ \"mcpServers\": { \"clavis\": { \"command\": \"npx\", \"args\": [\"-y\", \"clavis-mcp\"] } } }" },
+  "codex": { "name": "Codex", "file": "AGENTS.md", "steps": ["Add the MCP server with the line below.", "Put the rules into AGENTS.md in your project."], "command": "codex mcp add clavis -- npx -y clavis-mcp" },
+  "grok": { "name": "Grok", "file": "Custom instructions", "steps": ["Put the rules into your custom instructions or the instructions of a project.", "When you build with the Grok API, give your program the lock itself. Wrap the function that signs, as shown in the docs."], "command": "npm install clavis-sdk" }
+}

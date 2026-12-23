@@ -1,0 +1,31 @@
+{
+  "name": "clavis",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "workspaces": [
+    "packages/core",
+    "packages/sdk",
+    "packages/mcp",
+    "action",
+    "engine",
+    "extension",
+    "web"
+  ],
+  "engines": {
+    "node": ">=22.15"
+  },
+  "scripts": {
+    "start": "node scripts/start.mjs",
+    "dev": "node scripts/start.mjs --dev",
+    "build": "npm run build -w packages/core && npm run build -w packages/sdk && npm run build -w packages/mcp && npm run build -w action && npm run build -w extension",
+    "test": "npm run -s build && node --test scripts/words.test.mjs && npm run test --workspaces --if-present",
+    "test:words": "node --test scripts/words.test.mjs",
+    "test:validator": "node scripts/validator-tests.mjs",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test:docs": "node --test scripts/docs.test.mjs"
+  },
+  "devDependencies": {
+    "yaml": "^2.9.1"
+  }
+}
