@@ -72,7 +72,7 @@ before(async () => {
   siteUrl = `http://127.0.0.1:${server.address().port}/`
   await new Promise((done, no) => spawn(process.execPath, ['scripts/build.mjs'], { cwd: join(root, 'extension'), stdio: 'inherit', env: { ...process.env, CLAVIS_EXTENSION_DIST: join(dir, 'ours'), CLAVIS_API_URL: stack.api, CLAVIS_SITE_URL: siteUrl, CLAVIS_NODES: `${stack.node},${stack.node}` } }).on('exit', c => (c ? no(new Error('build failed')) : done())))
   // the wallet is loaded first, so its script runs before ours
-  browser = await openBrowser([`--load-extension=${join(dir, 'wallet')},${join(dir, 'ours')}`, `--disable-extensions-except=${join(dir, 'wallet')},${join(dir, 'ours')}`])
+  browser = await openBrowser(['--host-resolver-rules=MAP plain.test 127.0.0.1', `--load-extension=${join(dir, 'wallet')},${join(dir, 'ours')}`, `--disable-extensions-except=${join(dir, 'wallet')},${join(dir, 'ours')}`])
   for (let i = 0; i < 100 && !(await browser.targets()).some(t => t.type === 'service_worker'); i++) await sleep(100)
   page = await browser.page(siteUrl)
   await page.until('window.phantom?.solana && window.site')
@@ -150,6 +150,18 @@ test('instructions that the wallet adds by itself sit next to the lock', { skip 
   assert.equal(tx.instructions.length, 4, 'compute limit, the app, our lock, their check')
   assert.deepEqual(locks(r.value.signed), [await slotOf(stack.app)])
   assert.equal((await tell(`run ${r.value.signed}`)).ok, true)
+})
+
+test('a site on plain http gets its lock too', { skip }, async () => {
+  await page.go(siteUrl.replace('127.0.0.1', 'plain.test'))
+  await page.until('window.phantom?.solana && window.site')
+  assert.equal(await page.run('isSecureContext'), false)
+  await start('one', 'v0', stack.transaction)
+  const r = await outcome()
+  assert.equal(r.ok, true, r.message)
+  assert.deepEqual(locks(r.value.signed), [await slotOf(stack.app)])
+  await page.go(siteUrl)
+  await page.until('window.phantom?.solana && window.site')
 })
 
 test('a transaction the site signed first gives a warning that can be hidden for this site', { skip }, async () => {

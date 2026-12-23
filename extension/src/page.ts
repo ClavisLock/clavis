@@ -32,9 +32,12 @@ class Stopped extends Error {
   readonly code = 4001
 }
 
+/** `crypto.randomUUID` only exists on https pages and localhost. A site on plain http needs its lock too. */
+const newId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')
+
 function ask(transactions: string[], chain?: string): Promise<PageAnswer> {
   return new Promise(done => {
-    const id = crypto.randomUUID()
+    const id = newId()
     const silent = setTimeout(() => {
       waiting.delete(id)
       done({ ok: false, message: 'Clavis does not answer on this page. Reload it and try again.' })
