@@ -19,7 +19,13 @@ const STEPS: { n: string; word: string; tone: string; fig: StepKind; title: stri
   { n: '05', word: 'Open', tone: 'ok', fig: 'again', title: 'You approve again', text: 'Happy with it? Approve the new version and carry on. Not happy? The gate stays shut.' },
 ]
 const delay = (s: number) => ({ '--d': `${s}s` }) as React.CSSProperties
-const Arrow = () => <div className="ar"><svg viewBox="0 0 34 14"><path d="M0 7h32M26 1l6 6-6 6" /></svg></div>
+
+const FREE = [
+  ['/docs/sdk', 'The lock', 'One line that stops a transaction when the code of the app changed.', 'M9 18h22v15H9zM14 18v-5a6 6 0 0 1 12 0v5M20 24v4'],
+  ['/feed', 'The feed', 'Every new version of every app on Solana, as it lands.', 'M6 10h28M6 20h18M6 30h23M31 20h3'],
+  ['/extension', 'The extension', 'The lock in your browser, with the wallet you already use.', 'M5 8h30v24H5zM5 15h30M9.5 11.5h1M14 11.5h1M15 24l4 4 7-8'],
+  ['/agents', 'The tools for agents', 'Your agent checks an app before it signs.', 'M7 10l9 10-9 10M20 30h13'],
+] as const
 
 export default async function Home() {
   const [six, now, live, coin] = await Promise.all([summaries(KNOWN.map(k => k[0])), status(), feed('used=1&kinds=change,key,frozen,upload&limit=5'), token()])
@@ -265,29 +271,18 @@ export default async function Home() {
             <div className="txt" data-r>
               <p className="label">The token</p>
               <h2>$CLAVIS</h2>
-              <p className="lead">The fees of $CLAVIS buy it back and burn it. Burned tokens are gone for good, so each burn makes the supply smaller.</p>
+              <p className="lead">The token of the Clavis project, on Pump.fun. Everything Clavis does works with it and without it.</p>
               {!coin?.live && <p className="lead">It is not live yet. Any other token with this name is not ours.</p>}
               <div className="cta"><Link className="btn btn-saffron" href="/token">{coin?.live ? 'Buy $CLAVIS' : 'About $CLAVIS'}</Link></div>
               <p className="risk">$CLAVIS is a token, not a promise. Its price can fall to zero. Buy only what you can afford to lose. Own risk.</p>
             </div>
-            <div className="burn" data-r style={delay(0.12)}>
-              <div className="flow">
-                <div className="st"><span className="label">01</span><b>Fees come in</b><p>The creator fees of the $CLAVIS token.</p></div>
-                <Arrow />
-                <div className="st"><span className="label">02</span><b>They buy $CLAVIS</b><p>On the open market, in public.</p></div>
-                <Arrow />
-                <div className="st last"><span className="label">03</span><b>It is burned</b><p>With the token&apos;s own burn. Supply drops.</p></div>
-              </div>
-              <div className="supply">
-                <div className="sh"><span>Supply over time</span><b>Each drop is a burn</b></div>
-                <svg className="stairs" viewBox="0 0 660 150" preserveAspectRatio="none" aria-label="Supply steps down with every burn and never steps up">
-                  <path className="ax" d="M0 0V149.5H660" />
-                  <path className="ln" d="M0 22H118V46H236V70H354V94H472V118H560" />
-                  <path className="nx" d="M560 118H590V136H660" />
-                  <path className="dr" d="M118 22V46M236 46V70M354 70V94M472 94V118" />
-                </svg>
-                <p>A burn is a step down. There is no step up.</p>
-              </div>
+            <div className="free" data-r style={delay(0.12)}>
+              <div className="c-bar"><span>What Clavis gives you</span><span>No token needed</span></div>
+              <ul>
+                {FREE.map(([href, name, text, icon]) => (
+                  <li key={href}><Link href={href}><svg viewBox="0 0 40 40" aria-hidden="true"><path d={icon} /></svg><span><b>{name}</b><small>{text}</small></span><em className="mono">Free</em></Link></li>
+                ))}
+              </ul>
             </div>
           </div>
         </div>

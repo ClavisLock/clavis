@@ -512,8 +512,6 @@ footer nav b{font-family:var(--mono);font-size:11.5px;letter-spacing:.09em;text-
   footer nav{gap:32px 48px}
   .reg{grid-template-columns:repeat(3,1fr)}
 }
-.trow{display:grid;grid-template-columns:1.2fr 1.2fr 1fr auto;gap:4px 24px;align-items:baseline;padding:16px 24px;border-bottom:1px solid var(--line-2)}.trow:last-child{border-bottom:0}
-.trow small{color:var(--muted);font-size:13.5px}.trow .mono{font-size:14px}.trow .tlink{font-family:var(--mono);font-size:13px}
 @media (min-width:761px) and (max-width:1100px){
   .phead .pic::after{background:linear-gradient(90deg,rgba(var(--scrim),.94) 0,rgba(var(--scrim),.86) 45%,rgba(var(--scrim),.5) 100%)}
   .erow{grid-template-columns:122px minmax(0,1fr) auto;gap:4px 20px}
@@ -522,7 +520,6 @@ footer nav b{font-family:var(--mono);font-size:11.5px;letter-spacing:.09em;text-
   .erow .by{grid-column:3;grid-row:1}
 }
 @media (max-width:760px){
-  .trow{grid-template-columns:1fr auto;padding:15px 16px}.trow .mono,.trow .tlink{text-align:right}.trow .tlink{justify-self:end}
   .top .wrap{height:66px}
   .burger{margin-left:0;margin-right:-10px;width:42px}
   .sheet{padding-bottom:14px}
