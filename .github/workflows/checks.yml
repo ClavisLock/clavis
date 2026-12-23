@@ -3,7 +3,7 @@ name: Checks
 
 on:
   push:
-    branches: [main, checks]
+    branches: [main]
   pull_request:
 
 # the checks only read the code

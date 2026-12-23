@@ -15,6 +15,7 @@
 ![Program](https://img.shields.io/badge/own%20program%20on%20Solana-none-1E3228?style=flat)
 ![SDK](https://img.shields.io/badge/SDK-TypeScript%20%C2%B7%20Python-3F5F4C?style=flat)
 ![MCP](https://img.shields.io/badge/AI%20agents-MCP-E3A51C?style=flat)
+[![Checks](https://img.shields.io/github/actions/workflow/status/ClavisLock/clavis/checks.yml?branch=main&style=flat&label=checks)](https://github.com/ClavisLock/clavis/actions/workflows/checks.yml)
 [![License](https://img.shields.io/badge/license-MIT-8F6000?style=flat)](LICENSE)
 
 </div>
@@ -253,6 +254,10 @@ npm test                  everything that runs in memory, with real Solana progr
 npm run test:docs         runs every example in the docs and in this file
 npm run test:validator    real deploys and swaps of code on a local validator, needs the Solana tools
 ```
+
+The first two, the types and the Python package run [on GitHub](https://github.com/ClavisLock/clavis/actions) on every change, with the
+site and the extension in a real browser. The built action has to match its source there, and every outside action is
+named by commit, because a tag can be moved to new code.
 
 The checks are compared byte for byte with the official Lighthouse SDK. The Python and the TypeScript package have to
 make the same bytes. The validator tests deploy a program, approve it, replace its code and see the transaction fail.
