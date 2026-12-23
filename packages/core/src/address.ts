@@ -1,6 +1,6 @@
 /** Where the Clavis engine and site live. The only place where these are written down. */
-export const API_ADDRESS = 'http://localhost:8787'
-export const SITE_ADDRESS = 'http://localhost:3000'
+export const API_ADDRESS = 'https://api.clavislock.app'
+export const SITE_ADDRESS = 'https://clavislock.app'
 /** Free public Solana nodes, used when somebody does not name a node of their own. */
 export const PUBLIC_NODES = ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com']
 

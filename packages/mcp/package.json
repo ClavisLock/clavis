@@ -5,7 +5,7 @@
   "type": "module",
   "license": "MIT",
   "author": "Clavis",
-  "homepage": "https://github.com/ClavisLock/clavis#readme",
+  "homepage": "https://clavislock.app",
   "repository": { "type": "git", "url": "git+https://github.com/ClavisLock/clavis.git", "directory": "packages/mcp" },
   "bugs": "https://github.com/ClavisLock/clavis/issues",
   "keywords": ["mcp", "solana", "agent", "transaction", "approval"],

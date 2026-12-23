@@ -19,7 +19,7 @@ from .approvals import STATUS_TEXT, Approval, AppState, MemoryStore, Rule, Statu
 from .lock import AppLock, LockError, lock_for, lock_transaction
 from .transaction import parse_transaction
 
-API_ADDRESS = "http://localhost:8787"
+API_ADDRESS = "https://api.clavislock.app"
 PUBLIC_NODES = ["https://api.mainnet-beta.solana.com", "https://solana-rpc.publicnode.com"]
 _OLD_LOADERS = {"BPFLoader1111111111111111111111111111111111", "BPFLoader2111111111111111111111111111111111", "NativeLoader1111111111111111111111111111111"}
 

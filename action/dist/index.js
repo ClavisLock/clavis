@@ -1896,7 +1896,7 @@ var ed25519Defaults = /* @__PURE__ */ (() => ({
 }))();
 var ed25519 = /* @__PURE__ */ (() => twistedEdwards(ed25519Defaults))();
 
-// ../packages/sdk/dist/chunk-F6AFMAVJ.js
+// ../packages/sdk/dist/chunk-RGS7V6ZN.js
 var ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 var MAP = new Map([...ALPHABET].map((c, i) => [c, i]));
 function base58encode(bytes) {
@@ -3066,8 +3066,8 @@ function compareLockFiles(before, after) {
   }
   return out;
 }
-var API_ADDRESS = "http://localhost:8787";
-var SITE_ADDRESS = "http://localhost:3000";
+var API_ADDRESS = "https://api.clavislock.app";
+var SITE_ADDRESS = "https://clavislock.app";
 var PUBLIC_NODES = ["https://api.mainnet-beta.solana.com", "https://solana-rpc.publicnode.com"];
 function defaultNodes(api = API_ADDRESS) {
   const g = globalThis;
@@ -3075,7 +3075,7 @@ function defaultNodes(api = API_ADDRESS) {
   return page ? [PUBLIC_NODES[1], `${api.replace(/\/+$/, "")}/v1/node`] : PUBLIC_NODES;
 }
 
-// ../packages/sdk/dist/chunk-MTXMPD7T.js
+// ../packages/sdk/dist/chunk-47IXAB47.js
 var ApiError = class extends Error {
   constructor(message, status, code) {
     super(message);

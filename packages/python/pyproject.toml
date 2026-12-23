@@ -16,6 +16,7 @@ classifiers = ["Programming Language :: Python :: 3", "Typing :: Typed"]
 dependencies = []
 
 [project.urls]
+Homepage = "https://clavislock.app"
 Repository = "https://github.com/ClavisLock/clavis"
 Issues = "https://github.com/ClavisLock/clavis/issues"
 
