@@ -94,22 +94,10 @@ ran them on the old and the new code with the same accounts. Three of them stop 
   <img src=".github/readme/compare-light.webp" alt="The same change side by side: 96 functions the same, 7 changed, 16 new, 30 gone, with the texts and numbers that changed." width="100%">
 </picture>
 
-```mermaid
-flowchart LR
-  S[(Solana)] -->|every 15 s| N[New deploys]
-  S -->|every 20 s| U[Open uploads]
-  S -->|every 10 min| K[Upgrade keys]
-  N --> V[Save both versions]
-  U --> V
-  V --> C[Compare<br/>functions, texts, numbers,<br/>instructions, addresses]
-  V --> R[Run real transactions<br/>on old and new code]
-  C --> E[Findings]
-  R --> E
-  E --> L[Level<br/>by fixed rules]
-  E --> T[Sentences<br/>each with evidence]
-  L --> F[Feed, API, alerts]
-  T --> F
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/read-dark.svg">
+  <img src=".github/readme/read-light.svg" alt="Solana is asked for new code, open uploads and upgrade keys. Both versions are saved and taken apart: what is in the code, and what it does when real transactions run on both. You get sentences with evidence and a level by fixed rules." width="100%">
+</picture>
 
 A change gets a level, such as *Behaviour changed* or *Control changed*. It says what kind of change it is. It is never an
 opinion about an app or a team, and it is computed by [fixed rules](docs/specs/change-levels.md), not by a language model.
@@ -139,8 +127,9 @@ import { fileStore } from 'clavis-sdk/node'
 
 const clavis = new Clavis({ store: fileStore('clavis.lock') })
 
+// once, after a person has looked at the app
 const app = await clavis.look('JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4')
-await clavis.approve(app.program, { seen: app, name: 'Jupiter' }) // once, after a person has looked
+await clavis.approve(app.program, { seen: app, name: 'Jupiter' })
 
 const signLocked = withLock(clavis, sign)
 try {

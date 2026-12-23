@@ -55,7 +55,7 @@ input:disabled{opacity:.55;cursor:default}
 .subnav a{flex:none;padding:17px 0 16px;font-size:15px;font-weight:500;color:var(--muted);box-shadow:inset 0 0 0 transparent;transition:color .2s}
 .subnav a:hover{color:var(--ink)}
 .subnav a[aria-current]{color:var(--ink);box-shadow:inset 0 3px 0 var(--saffron)}
-.nums{display:flex;gap:44px;margin-top:34px;flex-wrap:wrap}
+.nums{display:flex;gap:28px 30px;margin-top:34px;flex-wrap:wrap}
 .nums dd{font-family:var(--serif);font-size:36px;line-height:1;letter-spacing:-.02em;font-weight:440}
 .nums dt{font-size:14px;color:var(--ink);opacity:.75;margin-top:7px}
 .nums.big{margin:0 0 56px;display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:0;border-top:1px solid var(--ink)}

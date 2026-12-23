@@ -105,7 +105,6 @@ for (const { page, n, lang, code: written } of blocks)
         for (const k of Object.keys(step.with ?? {})) assert.ok(k in action.inputs, k)
         return
       }
-      case 'mermaid':
       case 'text':
         return
       default:
