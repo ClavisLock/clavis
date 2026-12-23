@@ -6,6 +6,7 @@ import { AppName, Fact, Holder, nameOf, NoEngine, PageHead } from '@/components/
 import { Boundary } from '@/components/Boundary'
 import { Copy } from '@/components/Copy'
 import { EventRow } from '@/components/Feed'
+import { HolderFirst } from '@/components/HolderFirst'
 import { Links } from '@/components/Links'
 import { Refresh } from '@/components/Refresh'
 import { Ago } from '@/components/Time'
@@ -61,6 +62,7 @@ export default async function Page({ params }: Props) {
                 <div><dt className="label">Usual notice</dt><dd><b>{a.team?.noticeSeconds != null ? length(a.team.noticeSeconds) : 'Not known yet'}</b><small>{a.team?.noticeSeconds != null ? a.team.noticeFrom === 1 ? 'from upload to live at its last known change' : `from upload to live, the middle of ${a.team.noticeFrom} changes` : 'read from its earlier uploads'}</small></dd></div>
               </dl>
               {working.length > 0 && <p className="reading"><i />Clavis is still reading {working.length > 1 ? `${working.slice(0, -1).join(', ')} and ${working.at(-1)}` : working[0]}. This page fills in on its own.</p>}
+              {working.length > 0 && <HolderFirst program={program} />}
 
               {a.uploads.length > 0 && (
                 <div id="uploads" className="block">

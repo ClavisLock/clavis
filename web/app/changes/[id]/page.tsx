@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation'
 import { EventTag, Fact, Holder, levelText, nameOf, NoEngine, PageHead } from '@/components/bits'
 import { Boundary } from '@/components/Boundary'
 import { Differences, Explained, Tests } from '@/components/Explained'
+import { HolderFirst } from '@/components/HolderFirst'
 import { Refresh } from '@/components/Refresh'
 import { YourLock } from '@/components/YourLock'
 import { cap, length, moment } from '@/lib/format'
@@ -42,6 +43,7 @@ export default async function Page({ params }: Props) {
                   <div className="quiet">
                     <b>{e.state === 'working' ? 'Clavis is reading both versions now.' : 'There is no older version to compare with.'}</b>
                     <p>{e.state === 'working' ? 'The older version is put together from its public upload, which can take some minutes. This page fills in on its own.' : 'The version before this one was not saved and could not be put together from its upload. The lock works all the same.'}</p>
+                    {e.state === 'working' && <HolderFirst program={e.app.program} />}
                     {e.state === 'working' && <Refresh every={8} />}
                   </div>
                 ) : <div className="quiet"><b>{e.headline}</b><p>{e.summary}</p></div>}
