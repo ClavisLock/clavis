@@ -9,7 +9,7 @@
     "build": "node scripts/prepare.mjs && next build",
     "start": "next start",
     "test": "node --test test/*.test.mjs",
-    "typecheck": "next typegen && tsc -p tsconfig.json --noEmit"
+    "typecheck": "node scripts/prepare.mjs && next typegen && tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
