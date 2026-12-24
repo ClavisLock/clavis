@@ -19,7 +19,7 @@
     "esbuild": "^0.28.2"
   },
   "dependencies": {
-    "clavis-sdk": "^0.1.0",
+    "clavis-sdk": "^0.2.0",
     "marked": "^18.4.4",
     "next": "^16.5.3",
     "react": "^19.3.1",

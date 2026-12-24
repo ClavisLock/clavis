@@ -31,7 +31,7 @@ const eventLine = (e: FeedEvent) => `#${e.id}  ${day(e.time)}  ${name(e.app)}  $
 
 export function createServer({ clavis, file = 'clavis.lock', approving = 'ask' }: ServerOptions): McpServer {
   const server = new McpServer(
-    { name: 'clavis', version: '0.1.0' },
+    { name: 'clavis', version: '0.2.0' },
     {
       instructions:
         'Clavis locks Solana transactions to the exact app code the user approved. Before you sign or hand over a Solana transaction, run lock_transaction on it and use the transaction it returns. If an app is not approved or has changed, tell the user what check_app or what_changed says and let the user decide. Never approve an app on your own.',
