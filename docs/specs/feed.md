@@ -52,3 +52,14 @@ app at the moment it changes. A version not on disk is shown as "not saved", wit
 - The strong signal is a hand-over: the upload's key becomes the key of an app.
 - Notice time depends on the team. When code is handed to a team wallet it is often hours. When one wallet does it all
   it is often under 30 seconds. Nothing promises a minimum.
+
+## Levels for holders
+
+- The balance of a holder is read at sign-in, before long work and every four hours. A lower balance counts after a second reading 45 seconds later.
+- Votes are counted every six hours, from all balances read together. The ten apps on top are read first.
+- An app is known when it has a public name and was seen in use. Its key is then a known key. A new app is on the radar when a
+  known key signed its deploy, and marked as handed over when somebody else did.
+- A kept transaction is saved with its accounts a few minutes after it happened. It runs only when it also runs on the code that was live then.
+  When a price has moved past its limit, the pools are set back to what they held right before it, and the answer says so.
+- Accounts that a transaction made itself are left out, so that it runs like the first time.
+- Runs are kept by app, old code, new code and transaction, and never done twice. One test runs at a time.

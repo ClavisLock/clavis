@@ -24,6 +24,7 @@ export interface EventRow {
   handed_at: number | null
   level: string | null
   facts: string | null
+  proven: number | null
 }
 
 interface Known {

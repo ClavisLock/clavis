@@ -1,5 +1,6 @@
 import type { AppDetail, AppLabel, AppLink, AppSummary, BaseApp, ChangeDetail, ChangeLevel, CodeComparison, EngineStatus, ExplainedChange, FeedEvent, KeyHolder, OpenUpload, TeamHistory, VersionInfo } from '@clavis/core'
 import type { Engine } from './app.ts'
+import { used } from './clean.ts'
 import { getMeta, now } from './db.ts'
 import { type Holder, holderText, savedHolder } from './holders.ts'
 import type { Comparison } from './program/compare.ts'
@@ -121,6 +122,18 @@ export class View {
     }
   }
 
+  /** The last changes of apps people use where real transactions ran on both versions. */
+  tested(limit: number): { event: number; app: AppLabel; time: number; ran: number; same: number }[] {
+    const rows = this.db
+      .prepare(
+        `select e.id, e.program, e.time, (select count(*) from json_each(r.body) t where t.value ->> 'same' is not null) ran, (select count(*) from json_each(r.body) t where t.value ->> 'same' = 1) same
+         from replays r join events e on e.id = r.event join programs p on p.program = e.program where e.kind = 'change' and p.used > 0 and exists (select 1 from json_each(r.body) t where t.value ->> 'same' is not null)
+         order by p.name is null, e.time desc limit ?`,
+      )
+      .all(limit) as { id: number; program: string; time: number; ran: number; same: number }[]
+    return rows.map(r => ({ event: r.id, app: this.label(r.program), time: r.time, ran: r.ran, same: r.same }))
+  }
+
   change(id: number): ChangeDetail | null {
     const e = this.row(id)
     if (!e) return null
@@ -136,9 +149,14 @@ export class View {
     }
   }
 
-  private upload(u: { address: string; authority: string | null; size: number; first_seen: number; handed_at: number | null; match: string | null; likeness: number | null }): OpenUpload {
+  upload(u: { address: string; authority: string | null; size: number; first_seen: number; handed_at: number | null; match: string | null; likeness: number | null }): OpenUpload {
     const others = u.match || !u.authority ? [] : (this.db.prepare('select program from programs where authority = ? and closed = 0 order by used desc, slot desc limit 6').all(u.authority) as { program: string }[])
-    return { address: u.address, key: u.authority ? this.holder(u.authority) : null, size: u.size, firstSeen: u.first_seen || null, handedAt: u.handed_at, app: u.match ? this.label(u.match) : null, likeness: u.likeness, oneOf: others.map(o => this.label(o.program)) }
+    return { address: u.address, key: u.authority ? this.holder(u.authority) : null, size: u.size, firstSeen: u.first_seen || null, handedAt: u.handed_at, app: u.match ? this.label(u.match) : null, likeness: u.match ? u.likeness : null, oneOf: others.map(o => this.label(o.program)) }
+  }
+
+  openUpload(address: string): OpenUpload | null {
+    const u = this.db.prepare('select * from uploads where address = ?').get(address) as Parameters<View['upload']>[0] | undefined
+    return u ? this.upload(u) : null
   }
 
   /** Uploads that came after the code that is live now. Older ones are mostly left over from tests. */
@@ -275,6 +293,7 @@ export class View {
       questions,
       nodes: e.node.stats.filter(s => !s.backup || s.calls > 0).map(s => ({ host: s.backup ? 'backup node' : s.host, ok: s.lastOk !== null && Date.now() - s.lastOk < 5 * 60_000 && (s.behind ?? 0) < FAR_BEHIND, lastOk: s.lastOk ? Math.floor(s.lastOk / 1000) : null, calls: s.calls, failures: s.failures, behind: s.behind })),
       queue: e.jobs.count(),
+      disk: { used: used(e.config.dataDir), packed: n('select count(*) n from packed') },
       explanations: { rules: n('select count(*) n from explanations where model is null'), model: n('select count(*) n from explanations where model is not null') },
     }
   }

@@ -3,13 +3,14 @@ import { isAddress } from '@clavis/core'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import type { Server, ServerResponse } from 'node:http'
 import type { Engine } from '../app.ts'
+import { BOLT } from '../levels/table.ts'
 import { getMeta, now } from '../db.ts'
 import { View } from '../view.ts'
 import { Alerts, type PushSend } from './alerts.ts'
 import { badgeSvg, badgeText } from './badge.ts'
 import { type Answer, ApiError, Fairness, networkOf, type Request, Router, serve } from './http.ts'
 import type { Post } from './outside.ts'
-import { HOLDER_ROOM, Perks } from './perks.ts'
+import { holderRoutes } from './holder.ts'
 import { Relay } from './relay.ts'
 import { Teams } from './teams.ts'
 
@@ -30,7 +31,10 @@ export function createApi(engine: Engine, options: { post?: Post; push?: PushSen
   const alerts = new Alerts(db, config, options.post, options.push)
   const teams = new Teams(db)
   const relay = new Relay(engine.node)
-  const perks = new Perks(db, engine.node, config)
+  const levels = engine.levels
+  const members = levels.members
+  levels.alerts = alerts
+  alerts.usersOf = p => (levels.on ? levels.wallets.usersOf(p) : new Map())
   const fair = new Fairness(config.requestsPerMinute)
   /** Opening the page of an app nobody opened before makes work for the engine. This keeps one visitor from filling the queue. */
   const work = new Fairness(30)
@@ -51,8 +55,8 @@ export function createApi(engine: Engine, options: { post?: Post; push?: PushSen
   const who = (r: Request) => (r.headers['x-clavis-visitor'] && site(r) ? networkOf(String(r.headers['x-clavis-visitor']).slice(0, 60)) : r.from)
   /** The site has more room: one page asks for several things. */
   const SITE_ROOM = 3
-  const room = (r: Request) => (site(r) ? (r.headers['x-clavis-visitor'] ? SITE_ROOM : 1000) : holder(r) ? HOLDER_ROOM : 1)
-  const holder = (r: Request) => perks.check(r.headers['x-clavis-holder'])
+  const room = (r: Request) => (site(r) ? (r.headers['x-clavis-visitor'] ? SITE_ROOM : 1000) : members.room(holder(r) ?? ''))
+  const holder = (r: Request) => members.holder(r.headers['x-clavis-holder'])
 
   const address = (text: string | undefined) => {
     if (!isAddress(text)) throw new ApiError(400, 'bad-address', 'That is not a Solana address.')
@@ -69,9 +73,9 @@ export function createApi(engine: Engine, options: { post?: Post; push?: PushSen
     return out
   }
   const ask = async (r: Request, program: string) => {
-    const wallet = perks.holder(r.headers['x-clavis-holder'])
-    if (wallet && !front.take(wallet, 1)) await engine.pipeline.asked(program, true)
-    else if (wallet || !work.take(who(r), 1, site(r) ? 2 : 1)) await engine.pipeline.asked(program)
+    const wallet = holder(r)
+    if (wallet && members.rank(wallet) >= BOLT && !front.take(wallet, 1)) await engine.pipeline.asked(program, true)
+    else if ((wallet && members.rank(wallet)) || !work.take(who(r), 1, site(r) ? 2 : 1)) await engine.pipeline.asked(program)
   }
 
   /** Reads that are the same for everybody. Whoever asks again hears in a few bytes that nothing changed. */
@@ -179,7 +183,7 @@ export function createApi(engine: Engine, options: { post?: Post; push?: PushSen
   router.on('POST', '/v1/node', async r => {
     const body = await r.json(16_000)
     const wait = fair.take(who(r), relay.cost(body), room(r))
-    if (wait) throw new ApiError(429, 'slow-down', `Many requests came from you in a short time. Try again in ${wait} seconds.`)
+    if (wait) throw new ApiError(429, 'slow-down', `Many requests came from you in a short time. Try again in ${wait === 1 ? 'a second' : `${wait} seconds`}.`)
     return { body: await relay.ask(body) }
   }, 0)
 
@@ -209,10 +213,10 @@ export function createApi(engine: Engine, options: { post?: Post; push?: PushSen
   read('/v1/token', () => {
     const live = isAddress(config.tokenMint)
     const actions = live ? (db.prepare("select at, kind, amount, signature from keeper_actions where status = 'done' order by id desc limit 50").all() as TokenState['actions']) : []
-    const body: TokenState = { live, mint: live ? config.tokenMint : null, supply: live ? getMeta(db, 'token_supply') : null, burned: live ? getMeta(db, 'token_burned') : null, actions, perks: perks.on ? { amount: config.perkAmount } : null }
+    const body: TokenState = { live, mint: live ? config.tokenMint : null, supply: live ? getMeta(db, 'token_supply') : null, burned: live ? getMeta(db, 'token_burned') : null, actions, perks: levels.on ? { amount: members.table[1]!.amount } : null, ...(levels.on ? { levels: members.table } : {}) }
     return { body }
   })
-  router.on('POST', '/v1/holder', async r => ({ body: await perks.signIn(await r.json()) }), 10)
+  const closeHolder = holderRoutes({ router, read, engine, alerts, toKeep, address })
 
   const server = serve(router, {
     trustedProxies: config.trustedProxies,
@@ -223,6 +227,7 @@ export function createApi(engine: Engine, options: { post?: Post; push?: PushSen
     server, router, view, alerts,
     close() {
       clearInterval(beat)
+      closeHolder()
       engine.listeners.delete(listener)
       alerts.stop()
       for (const s of streams.keys()) s.end()

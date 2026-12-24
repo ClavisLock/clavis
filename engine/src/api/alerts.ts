@@ -1,4 +1,4 @@
-import type { FeedEvent } from '@clavis/core'
+import type { FeedEvent, HolderAlert, HolderTopic } from '@clavis/core'
 import { isAddress } from '@clavis/core'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import webpush from 'web-push'
@@ -33,6 +33,15 @@ interface Row {
   failures: number
   created_at: number
   last_ok: number | null
+  /** Set for alerts of a holder. Then `kinds` are topics, and the apps follow the watched wallets. */
+  member: string | null
+}
+/** A message for a holder. */
+export interface Note {
+  title: string
+  text: string
+  path: string
+  data: unknown
 }
 
 const id = (n = 16) => randomBytes(n).toString('base64url')
@@ -44,6 +53,8 @@ export class Alerts {
   readonly publicKey: string
   private readonly privateKey: string
   private timer: NodeJS.Timeout | null = null
+  /** Holders whose watched wallets used an app, with those wallets. Set when levels are there. */
+  usersOf: (program: string) => Map<string, string[]> = () => new Map()
   private current: Promise<number> | null = null
 
   constructor(private readonly db: Db, private readonly config: Config, private readonly post: Post = outsidePost(), private readonly push?: PushSend) {
@@ -81,11 +92,11 @@ export class Alerts {
     return { programs, kinds: kinds as AlertKind[] }
   }
 
-  private save(r: Pick<Row, 'id' | 'kind' | 'target' | 'secret' | 'active' | 'challenge'>, c: { programs: string[]; kinds: string[] }) {
+  private save(r: Pick<Row, 'id' | 'kind' | 'target' | 'secret' | 'active' | 'challenge'>, c: { programs: string[]; kinds: string[] }, member: string | null = null) {
     this.db.transaction(() => {
       this.db
-        .prepare('insert into subscriptions (id, kind, target, secret, programs, kinds, active, challenge, created_at) values (@id, @kind, @target, @secret, @programs, @kinds, @active, @challenge, @at) on conflict (id) do update set programs = excluded.programs, kinds = excluded.kinds')
-        .run({ ...r, programs: JSON.stringify(c.programs), kinds: JSON.stringify(c.kinds), at: now() })
+        .prepare('insert into subscriptions (id, kind, target, secret, programs, kinds, active, challenge, created_at, member) values (@id, @kind, @target, @secret, @programs, @kinds, @active, @challenge, @at, @member) on conflict (id) do update set programs = excluded.programs, kinds = excluded.kinds')
+        .run({ ...r, programs: JSON.stringify(c.programs), kinds: JSON.stringify(c.kinds), at: now(), member })
       this.db.prepare('delete from watching where subscription = ?').run(r.id)
       const put = this.db.prepare('insert or ignore into watching (program, subscription) values (?, ?)')
       for (const p of c.programs) put.run(p, r.id)
@@ -94,6 +105,15 @@ export class Alerts {
 
   /** A browser asks to be told. The same browser asking again changes its list. */
   subscribePush(input: any): { id: string; secret: string } {
+    const target = this.pushTarget(input)
+    const c = this.choice(input)
+    const old = this.db.prepare("select * from subscriptions where kind = 'push' and target = ? and member is null").get(target) as Row | undefined
+    const r = old ?? { id: id(), kind: 'push' as const, target, secret: id(24), active: 1, challenge: null }
+    this.save(r, c)
+    return { id: r.id, secret: r.secret }
+  }
+
+  private pushTarget(input: any): string {
     const s = input?.subscription
     let host = ''
     try {
@@ -104,17 +124,18 @@ export class Alerts {
     }
     if (!PUSH_HOSTS.some(h => h.test(host)) || typeof s?.keys?.p256dh !== 'string' || typeof s?.keys?.auth !== 'string' || s.keys.p256dh.length > 200 || s.keys.auth.length > 100)
       throw new ApiError(400, 'bad-subscription', 'This browser did not give a push address we can use.')
-    const c = this.choice(input)
-    const target = JSON.stringify({ endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth } })
-    const old = this.db.prepare("select * from subscriptions where kind = 'push' and target = ?").get(target) as Row | undefined
-    const r = old ?? { id: id(), kind: 'push' as const, target, secret: id(24), active: 1, challenge: null }
-    this.save(r, c)
-    return { id: r.id, secret: r.secret }
+    return JSON.stringify({ endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth } })
   }
 
   /** Adds a webhook. The address has to answer a challenge first, so nobody can point events at somebody else. */
   async addWebhook(input: any): Promise<{ id: string; secret: string }> {
     const c = this.choice(input)
+    const r = await this.challenge(input)
+    this.save(r, c)
+    return { id: r.id, secret: r.secret }
+  }
+
+  private async challenge(input: any) {
     let url: URL
     try {
       url = checkTarget(String(input?.url ?? ''))
@@ -128,8 +149,54 @@ export class Alerts {
       throw new ApiError(400, 'no-answer', e instanceof TargetError ? e.message : 'That address did not answer.')
     })
     if (answer.status < 200 || answer.status > 299 || !answer.text.includes(r.challenge)) throw new ApiError(400, 'no-challenge', 'That address has to answer with the challenge it was sent. See the webhook part of the docs.')
-    this.save(r, c)
+    return r
+  }
+
+  // ---- alerts of holders ----
+
+  /** A holder is told in this browser, or at this webhook. The same browser asking again changes its topics. */
+  async addMember(member: string, input: any, topics: HolderTopic[]): Promise<{ id: string; secret: string }> {
+    const c = { programs: [], kinds: topics }
+    if (!topics.length) throw new ApiError(400, 'no-topics', 'Choose at least one topic.')
+    if ((this.db.prepare('select count(*) n from subscriptions where member = ?').get(member) as { n: number }).n >= 10) throw new ApiError(400, 'too-many', 'You have ten places where alerts go. Take one off first.')
+    if (input?.url !== undefined) {
+      const r = await this.challenge(input)
+      this.save(r, c, member)
+      return { id: r.id, secret: r.secret }
+    }
+    const target = this.pushTarget(input)
+    const old = this.db.prepare("select * from subscriptions where kind = 'push' and target = ? and member = ?").get(target, member) as Row | undefined
+    const r = old ?? { id: id(), kind: 'push' as const, target, secret: id(24), active: 1, challenge: null }
+    this.save(r, c, member)
+    this.db.prepare('update subscriptions set active = 1, failures = 0 where id = ?').run(r.id)
     return { id: r.id, secret: r.secret }
+  }
+
+  ofMember(member: string): HolderAlert[] {
+    return (this.db.prepare('select * from subscriptions where member = ? order by created_at, rowid').all(member) as Row[]).map(r => ({ id: r.id, kind: r.kind, url: r.kind === 'webhook' ? r.target : null, topics: JSON.parse(r.kinds) as HolderTopic[], active: r.active === 1, lastOk: r.last_ok }))
+  }
+  changeMember(member: string, subscription: string, topics: HolderTopic[]) {
+    if (!topics.length) throw new ApiError(400, 'no-topics', 'Choose at least one topic.')
+    const r = this.db.prepare('update subscriptions set kinds = ?, active = 1, failures = 0 where id = ? and member = ?').run(JSON.stringify(topics), subscription, member)
+    if (!r.changes) throw new ApiError(404, 'not-found', 'There is no such alert.')
+  }
+  removeMember(member: string, subscription: string) {
+    const r = this.db.prepare('select * from subscriptions where id = ? and member = ?').get(subscription, member) as Row | undefined
+    if (!r) throw new ApiError(404, 'not-found', 'There is no such alert.')
+    this.remove(r)
+  }
+
+  /** Puts a message in line for these holders. `key` makes sure that the same news is told once. */
+  tell(members: string[], topic: HolderTopic, key: string, note: Note) {
+    const put = this.db.prepare('insert or ignore into deliveries (id, subscription, event, stage, body, next_at) values (?, ?, 0, ?, ?, ?)')
+    let n = 0
+    for (const r of this.db.prepare('select * from subscriptions where active = 1 and member in (select value from json_each(?))').all(JSON.stringify(members)) as Row[]) {
+      if (!(JSON.parse(r.kinds) as string[]).includes(topic)) continue
+      const own = id()
+      const body = r.kind === 'webhook' ? JSON.stringify({ id: own, type: 'holder', topic, title: note.title, text: note.text, url: `${this.config.siteUrl}${note.path}`, data: note.data }) : JSON.stringify({ title: note.title, body: note.text, path: note.path, tag: key })
+      n += put.run(own, r.id, key, body, now()).changes
+    }
+    if (n) void this.send()
   }
 
   /** Only whoever holds the secret can read, change or remove a subscription. */
@@ -137,7 +204,7 @@ export class Alerts {
     const r = this.db.prepare('select * from subscriptions where id = ?').get(subscription) as Row | undefined
     const given = Buffer.from(String(header ?? '').replace(/^Bearer /, ''))
     const want = Buffer.from(r?.secret ?? id(24))
-    if (!r || given.length !== want.length || !timingSafeEqual(given, want)) throw new ApiError(404, 'not-found', 'There is no such subscription, or the secret is not right.')
+    if (!r || r.member !== null || given.length !== want.length || !timingSafeEqual(given, want)) throw new ApiError(404, 'not-found', 'There is no such subscription, or the secret is not right.')
     return r
   }
 
@@ -176,6 +243,16 @@ export class Alerts {
       const body = r.kind === 'webhook' ? JSON.stringify({ id: key, type: kind, event }) : JSON.stringify(pushText(event, kind))
       n += put.run(key, r.id, event.id, stage, body, now()).changes
     }
+    // wallet watch: the same news, for holders whose wallets used this app
+    const users = this.usersOf(event.app.program)
+    if (users.size)
+      for (const r of this.db.prepare('select * from subscriptions where active = 1 and member in (select value from json_each(?))').all(JSON.stringify([...users.keys()])) as Row[]) {
+        if (!(JSON.parse(r.kinds) as string[]).includes('wallet')) continue
+        const own = id()
+        const text = pushText(event, kind)
+        const body = r.kind === 'webhook' ? JSON.stringify({ id: own, type: 'holder', topic: 'wallet', title: text.title, text: text.body, url: `${this.config.siteUrl}${text.path}`, data: { kind, wallets: users.get(r.member!), event } }) : JSON.stringify({ ...text, body: kind === 'change' ? 'A wallet you watch used it. Clavis compares both versions now, and runs your last swaps on the new one.' : text.body })
+        n += put.run(own, r.id, event.id, stage, body, now()).changes
+      }
     if (n) void this.send()
   }
 

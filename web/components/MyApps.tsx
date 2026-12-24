@@ -147,7 +147,7 @@ export function MyApps({ popular }: { popular: AppSummary[] }) {
               <div className="c-bar">
                 <span>{now?.apps.length ? `${plural(open.length, 'app')} used by ${short(address)}, not approved yet` : `Apps used by ${short(address)}`}</span>
                 {now && !now.done && <span className="prog"><i style={{ width: `${now.total ? (now.read / now.total) * 100 : 8}%` }} />{now.total ? `${now.read} of ${now.total} transactions read` : 'Asking Solana'}</span>}
-                {now?.done && !now.error && <span>From the last transactions{now.fixed ? `. ${plural(now.fixed, 'more app')} can never change` : ''}</span>}
+                {now?.done && !now.error && <span>From the last transactions{now.fixed.length ? `. ${plural(now.fixed.length, 'more app')} can never change` : ''}</span>}
               </div>
               {now?.error ? (
                 <div className="quiet in"><b>{now.error}</b><p>You can still find an app by name below.</p></div>

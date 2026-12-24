@@ -3,6 +3,7 @@ import { Boundary } from '@/components/Boundary'
 import { LiveStrip } from '@/components/Feed'
 import { GateMap } from '@/components/GateMap'
 import { Hero } from '@/components/Hero'
+import { WalletAsk } from '@/components/levels/WalletAsk'
 import { AGENTS } from '@/components/marks'
 import { Photo } from '@/components/Photo'
 import { Since } from '@/components/Since'
@@ -24,6 +25,7 @@ const FREE = [
   ['/docs/sdk', 'The lock', 'One line that stops a transaction when the code of the app changed.', 'M9 18h22v15H9zM14 18v-5a6 6 0 0 1 12 0v5M20 24v4'],
   ['/feed', 'The feed', 'Every new version of every app on Solana, as it lands.', 'M6 10h28M6 20h18M6 30h23M31 20h3'],
   ['/extension', 'The extension', 'The lock in your browser, with the wallet you already use.', 'M5 8h30v24H5zM5 15h30M9.5 11.5h1M14 11.5h1M15 24l4 4 7-8'],
+  ['/wallet', 'The wallet check', 'Every app a wallet used, and which of them can still change.', 'M6 11h25v20H6zM6 16h25M26 23h8M26 21h8v5h-8z'],
   ['/agents', 'The tools for agents', 'Your agent checks an app before it signs.', 'M7 10l9 10-9 10M20 30h13'],
 ] as const
 
@@ -41,6 +43,7 @@ export default async function Home() {
             <p className="say">The app you trust today can run <em>different code</em> tomorrow, and nothing in your wallet tells you.</p>
           </div>
           <Boundary>{six && now && now.freshCode.day > 0 && <Since apps={six} freshDay={now.freshCode.day} checked={checked} />}</Boundary>
+          <WalletAsk />
         </div>
       </section>
 
@@ -273,7 +276,8 @@ export default async function Home() {
               <h2>$CLAVIS</h2>
               <p className="lead">The token of the Clavis project, on Pump.fun. Everything Clavis does works with it and without it.</p>
               {!coin?.live && <p className="lead">It is not live yet. Any other token with this name is not ours.</p>}
-              <div className="cta"><Link className="btn btn-saffron" href="/token">{coin?.live ? 'Buy $CLAVIS' : 'About $CLAVIS'}</Link></div>
+              {!!coin?.levels && <p className="lead">Who holds it gets more done for them. Four levels, from a vote on what is read first to a live radar for new apps.</p>}
+              <div className="cta"><Link className="btn btn-saffron" href="/token">{coin?.live ? 'Buy $CLAVIS' : 'About $CLAVIS'}</Link>{!!coin?.levels && <Link className="tlink" href="/token#levels">The four levels</Link>}</div>
               <p className="risk">$CLAVIS is a token, not a promise. Its price can fall to zero. Buy only what you can afford to lose. Own risk.</p>
             </div>
             <div className="free" data-r style={delay(0.12)}>

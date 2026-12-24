@@ -181,6 +181,20 @@ jobs:
       - uses: ClavisLock/clavis/action@main
 ```
 
+## For holders of $CLAVIS
+
+The lock, the feed, the warnings and the [wallet check](https://clavislock.app/wallet) are free for everybody. Holders get
+work done for them on top. They sign a text to show the wallet is theirs, and nothing is moved.
+
+| Level | Holds | |
+|:--|--:|:--|
+| **Latch** | 250,000 | a vote on what is read first, a weekly report, a holder card |
+| **Bolt** | 1,000,000 | a watch on the wallet, and its last real swaps run on new code |
+| **Gate** | 5,000,000 | the launch radar, key watch, and tests before new code goes live |
+| **Keystone** | 10,000,000 | one app under constant tests, a live stream, a name on the wall |
+
+What each level does, and how a test works, is in the [guide](docs/guide/levels.md).
+
 ## Who could try to get past it
 
 | Attempt | What happens |

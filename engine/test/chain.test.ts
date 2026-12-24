@@ -84,6 +84,20 @@ describe('asking nodes', () => {
     await all
     expect(calls).toBe(during + 4)
   })
+  test('while the first node wants quiet, recent transactions come from the second one', async () => {
+    let askedFirst = 0
+    const n = new SolanaNode(['http://a', 'http://b'], [], (async (url: string, i: RequestInit) => {
+      const id = JSON.parse(String(i.body)).params[0]
+      if (url === 'http://b') return ok(id === 'recent' ? { slot: 7 } : null)
+      askedFirst++
+      return new Response('Too many requests for a specific RPC call', { status: 429, headers: { 'retry-after': '40' } })
+    }) as unknown as typeof fetch, 0.1)
+    expect(await n.call('getTransaction', ['recent'], 2)).toEqual({ slot: 7 })
+    expect(await n.call('getTransaction', ['recent'], 0)).toEqual({ slot: 7 })
+    expect(askedFirst).toBe(1)
+    // an old one is not there. That is no answer, so nobody may think that it does not exist.
+    await expect(n.call('getTransaction', ['old'], 0)).rejects.toThrow(/slow down/)
+  })
   test('broken answers become errors, not data', async () => {
     const n = new SolanaNode(['http://a'], [], (async () => new Response('<html>')) as unknown as typeof fetch, 0)
     await expect(n.call('getSlot', [], 0)).rejects.toThrow(NodeError)

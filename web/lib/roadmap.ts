@@ -86,7 +86,7 @@ export const STEPS: readonly Step[] = [
     why: 'Today a few real transactions run on the old and the new code. This makes it thousands.',
     parts: [
       ['Thousands of runs', 'Every new version of a big app against thousands of its own past transactions.'],
-      ['Your own history', 'See what your last swaps would have paid on the new code.'],
+      ['Your whole history', 'All your swaps on the new code, where today it is the last ones.'],
       ['Odd cases on purpose', 'Strange inputs that nobody has sent yet, on both versions, to see where they differ.'],
       ['Repeat it yourself', 'Every test comes as a file, so anyone can run it and get the same result.'],
     ],

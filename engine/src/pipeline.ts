@@ -1,6 +1,6 @@
 import { zstdDecompressSync } from 'node:zlib'
-import { fromBase64, hashCode, LOADER_V1, LOADER_V2, parseLoaderAccount, PROGRAM_DATA_HEADER, programDataAddress, UPGRADEABLE_LOADER } from '@clavis/core'
-import { keysOf, loaderActions, type NodeTransaction } from './chain/loader-tx.ts'
+import { fromBase64, hashCode, parseLoaderAccount, PROGRAM_DATA_HEADER, UPGRADEABLE_LOADER } from '@clavis/core'
+import { loaderActions, type NodeTransaction } from './chain/loader-tx.ts'
 import { programOf } from './chain/lists.ts'
 import type { SolanaNode } from './chain/node.ts'
 import { type Db, now } from './db.ts'
@@ -13,9 +13,10 @@ import { findName, nameMap, saveName } from './names.ts'
 import type { Comparison } from './program/compare.ts'
 import type { Findings, IdlSummary } from './program/findings.ts'
 import type { Lab } from './program/lab.ts'
-import type { AccountCopy, ReplayResult } from './program/replay.ts'
+import type { ReplayResult } from './program/replay.ts'
 import { readInterface, readVerification, savedInterface } from './sources.ts'
 import type { CodeStore } from './store.ts'
+import { Trials } from './trials.ts'
 import { samplesOf } from './usage.ts'
 import type { EventRow } from './watch.ts'
 
@@ -36,6 +37,10 @@ const REPLAYS = 10
 export interface PipelineHooks {
   onReady?: (event: EventRow) => void
   onUpload?: (event: EventRow) => void
+  /** An upload was read twice and is whole. `program` is the app it was matched with. */
+  onCode?: (address: string, program: string | null) => void
+  /** The deploy transaction of a new app, or the one that moved a key, was found. */
+  onDetails?: (event: EventRow) => void
 }
 
 /** Early warnings one app can have in a day. */
@@ -51,7 +56,12 @@ export class Pipeline {
     private readonly lab: Lab,
     private readonly hooks: PipelineHooks = {},
     private readonly explain: (event: EventRow, final: boolean) => Promise<void> = async () => {},
-  ) {}
+  ) {
+    this.trials = new Trials(db, node, store, lab, this)
+  }
+  readonly trials: Trials
+  /** Apps that holders voted to the top. They are read before everything else. */
+  first = new Set<string>()
 
   start() {
     void this.jobs.work('save', async p => void (await this.save(p)), { pauseMs: 150 })
@@ -63,10 +73,11 @@ export class Pipeline {
     void this.jobs.work('holder', a => this.holder(a))
     void this.jobs.work('sources', p => this.sources(p), { pauseMs: 1200 })
     void this.jobs.work('upload', a => this.upload(a))
+    void this.jobs.work('keymove', id => this.keyMove(Number(id)), { tries: 2 })
     void this.jobs.work('explain', id => this.runExplain(Number(id)), { tries: 3 })
   }
 
-  private event(id: number): EventRow | undefined {
+  event(id: number): EventRow | undefined {
     return this.db.prepare('select * from events where id = ?').get(id) as EventRow | undefined
   }
 
@@ -86,7 +97,7 @@ export class Pipeline {
   /** Saves the code that is live now. */
   async save(program: string, priority = 2): Promise<string | null> {
     const app = this.app(program)
-    if (!app || app.closed) return null
+    if (!app || app.closed || (this.store.tight && !app.used && !app.asked_at)) return null
     const have = this.db.prepare('select hash from versions where program = ? and slot = ?').get(program, app.slot) as { hash: string } | undefined
     if (have && this.store.has(have.hash)) {
       await this.read(have.hash)
@@ -132,10 +143,10 @@ export class Pipeline {
     return r?.findings ? (JSON.parse(r.findings) as Findings) : null
   }
 
-  private tx(signature: string, priority = 2) {
+  tx(signature: string, priority = 2) {
     return this.node.call<NodeTransaction | null>('getTransaction', [signature, { encoding: 'json', maxSupportedTransactionVersion: 1, commitment: 'confirmed' }], priority)
   }
-  private signatures(address: string, options: { limit?: number; before?: string } = {}, priority = 2) {
+  signatures(address: string, options: { limit?: number; before?: string; until?: string } = {}, priority = 2) {
     return this.node.call<Signature[]>('getSignaturesForAddress', [address, { limit: 1000, commitment: 'confirmed', ...options }], priority)
   }
 
@@ -152,6 +163,7 @@ export class Pipeline {
       if (!tx) continue
       if (this.applyDeploy(id, app.pda, s.signature, tx)) {
         await this.uploadTimes(id)
+        this.hooks.onDetails?.(this.event(id)!)
         if (e.to_key && !this.db.prepare('select 1 from holders where authority = ?').get(e.to_key)) await findHolder(this.db, this.node, e.to_key, tx).catch(() => {})
         return
       }
@@ -162,7 +174,7 @@ export class Pipeline {
   private applyDeploy(id: number, pda: string, signature: string, tx: NodeTransaction): boolean {
     for (const a of loaderActions(tx)) {
       if ((a.kind === 'upgrade' || a.kind === 'deploy') && a.pda === pda) {
-        this.db.prepare('update events set signature = ?, upload = ?, time = coalesce(?, time), time_exact = ? where id = ?').run(signature, a.upload, tx.blockTime, tx.blockTime ? 1 : 0, id)
+        this.db.prepare('update events set signature = ?, upload = ?, time = coalesce(?, time), time_exact = ?, proven = (to_key = ?) where id = ?').run(signature, a.upload, tx.blockTime, tx.blockTime ? 1 : 0, a.authority, id)
         return true
       }
       if (a.kind === 'extend' && a.pda === pda) {
@@ -171,6 +183,29 @@ export class Pipeline {
       }
     }
     return false
+  }
+
+  /** Finds the transaction that moved a key, and whether the new key signed for it. Anybody can hand an app to a key they do not hold. */
+  async keyMove(id: number) {
+    const e = this.event(id)
+    const app = e && this.app(e.program)
+    if (!e || !app || e.proven !== null || (e.kind !== 'key' && e.kind !== 'new')) return
+    if (e.kind === 'new') {
+      if (!e.signature) return this.eventDetails(id)
+      const tx = await this.tx(e.signature)
+      if (tx && this.applyDeploy(id, app.pda, e.signature, tx)) this.hooks.onDetails?.(this.event(id)!)
+      return
+    }
+    // an event from before this was asked has its transaction already
+    const list = e.signature ? [{ signature: e.signature, blockTime: e.time || null }] : (await this.signatures(app.pda, { limit: 10 })).filter(x => !x.err)
+    for (const s of list) {
+      const tx = await this.tx(s.signature)
+      const move = tx && loaderActions(tx).find(a => a.kind === 'authority' && a.account === app.pda && a.to === e.to_key)
+      if (move?.kind !== 'authority') continue
+      this.db.prepare('update events set signature = ?, proven = ?, time = coalesce(?, time), time_exact = ? where id = ?').run(s.signature, move.agreed ? 1 : 0, s.blockTime, s.blockTime ? 1 : 0, id)
+      this.hooks.onDetails?.(this.event(id)!)
+      return
+    }
   }
 
   /** When the new code first showed up on chain, and when it was handed to the app's key. */
@@ -215,7 +250,7 @@ export class Pipeline {
     if (!app) return
     const list = (await this.signatures(app.pda, { limit: 200 })).filter(s => !s.err)
     const found: { action: 'deploy' | 'upgrade' | 'extend'; slot: number; time: number | null; signature: string; upload: string | null; authority: string }[] = []
-    const moves: { slot: number; time: number | null; signature: string; from: string; to: string | null }[] = []
+    const moves: { slot: number; time: number | null; signature: string; from: string; to: string | null; agreed: boolean }[] = []
     let read = 0
     for (const s of list) {
       if (read >= HISTORY_DEPTH) break
@@ -226,12 +261,12 @@ export class Pipeline {
       for (const a of loaderActions(tx)) {
         if ((a.kind === 'upgrade' || a.kind === 'deploy') && a.pda === app.pda) found.push({ action: a.kind, slot: s.slot, time: s.blockTime, signature: s.signature, upload: a.upload, authority: a.authority })
         if (a.kind === 'extend' && a.pda === app.pda) found.push({ action: 'extend', slot: s.slot, time: s.blockTime, signature: s.signature, upload: null, authority: '' })
-        if (a.kind === 'authority' && a.account === app.pda) moves.push({ slot: s.slot, time: s.blockTime, signature: s.signature, from: a.from, to: a.to })
+        if (a.kind === 'authority' && a.account === app.pda) moves.push({ slot: s.slot, time: s.blockTime, signature: s.signature, from: a.from, to: a.to, agreed: a.agreed })
       }
     }
     const put = this.db.prepare(
-      `insert into events (kind, program, slot, time, time_exact, seen, live, from_slot, from_key, to_key, signature, upload) values (@kind, @program, @slot, @time, 1, @seen, 0, @from_slot, @from_key, @to_key, @signature, @upload)
-       on conflict (kind, program, slot) do update set signature = coalesce(signature, excluded.signature), upload = coalesce(upload, excluded.upload), from_slot = coalesce(from_slot, excluded.from_slot), time = excluded.time, time_exact = 1`,
+      `insert into events (kind, program, slot, time, time_exact, seen, live, from_slot, from_key, to_key, signature, upload, proven) values (@kind, @program, @slot, @time, 1, @seen, 0, @from_slot, @from_key, @to_key, @signature, @upload, @proven)
+       on conflict (kind, program, slot) do update set signature = coalesce(signature, excluded.signature), upload = coalesce(upload, excluded.upload), from_slot = coalesce(from_slot, excluded.from_slot), time = excluded.time, time_exact = 1, proven = coalesce(proven, excluded.proven)`,
     )
     this.db.transaction(() => {
       found.forEach((f, i) => {
@@ -239,10 +274,10 @@ export class Pipeline {
         if (f.action !== 'deploy' && !older && list.length > read) return // the version before lies outside what was read
         put.run({
           kind: f.action === 'deploy' ? 'new' : 'change', program, slot: f.slot, time: f.time ?? 0, seen: now(), from_slot: f.action === 'deploy' ? null : (older?.slot ?? null),
-          from_key: f.authority || null, to_key: f.authority || null, signature: f.signature, upload: f.upload,
+          from_key: f.authority || null, to_key: f.authority || null, signature: f.signature, upload: f.upload, proven: 1,
         })
       })
-      for (const m of moves) put.run({ kind: m.to === null ? 'frozen' : 'key', program, slot: m.slot, time: m.time ?? 0, seen: now(), from_slot: null, from_key: m.from, to_key: m.to, signature: m.signature, upload: null })
+      for (const m of moves) put.run({ kind: m.to === null ? 'frozen' : 'key', program, slot: m.slot, time: m.time ?? 0, seen: now(), from_slot: null, from_key: m.from, to_key: m.to, signature: m.signature, upload: null, proven: m.agreed ? 1 : 0 })
       this.db.prepare('update programs set history_at = ? where program = ?').run(now(), program)
     })()
     if (app.deployed_slot !== app.slot) await this.deployTime(program, app.slot)
@@ -314,7 +349,7 @@ export class Pipeline {
   }
 
   /** Slot of the version whose code was live at a slot. Adding room makes a new slot but no new code. */
-  private hashAt(program: string, slot: number): string | null {
+  hashAt(program: string, slot: number): string | null {
     return (this.db.prepare('select hash from versions where program = ? and slot = ?').get(program, slot) as { hash: string } | undefined)?.hash ?? null
   }
 
@@ -398,6 +433,12 @@ export class Pipeline {
     const to = this.hashAt(e.program, e.slot)
     if (!from || !to) return
     let list = samplesOf(this.db, e.program, 16)
+    // transactions that were tried before this code went live are already done
+    const tried = this.db.prepare('select signature from runs where program = ? and from_hash = ? and to_hash = ?').all(e.program, from, to) as { signature: string }[]
+    if (tried.length) {
+      const done = new Set(tried.map(t => t.signature))
+      list.sort((a, b) => Number(done.has(b.transaction.signatures[0]!)) - Number(done.has(a.transaction.signatures[0]!)))
+    }
     if (list.length < 4) {
       const sigs = (await this.signatures(e.program, { limit: 30 })).filter(s => !s.err)
       for (const s of sigs.slice(0, 12)) {
@@ -410,46 +451,12 @@ export class Pipeline {
     const out: ReplayResult[] = []
     for (const tx of list) {
       if (out.filter(r => r.before.ok).length >= REPLAYS) break
-      const input = await this.gather(e.program, tx).catch(() => null)
-      if (!input) continue
-      const r = await this.lab.replay({ from: this.store.path(from), to: this.store.path(to), input }).catch(() => null)
-      if (r) out.push(r)
+      const r = await this.trials.one(e.program, from, to, tx).catch(() => null)
+      if (r?.result) out.push(r.result)
     }
     this.db.prepare('insert or replace into replays (event, body, made_at) values (?, ?, ?)').run(id, JSON.stringify(out), now())
     this.setLevel(id)
     this.jobs.add('explain', String(id), 2)
-  }
-
-  /** Loads the accounts and the code of the other apps that one transaction needs. */
-  private async gather(program: string, tx: NodeTransaction) {
-    const keys = [...new Set(keysOf(tx))]
-    if (keys.length > 100) return null
-    const r = await this.node.call<{ context: { slot: number }; value: RawAccount[] }>('getMultipleAccounts', [keys, { encoding: 'base64', commitment: 'confirmed' }], 2)
-    const accounts: AccountCopy[] = []
-    const codes: { program: string; path?: string; code?: Uint8Array }[] = []
-    for (const [i, address] of keys.entries()) {
-      const a = r.value[i]
-      if (!a) continue
-      const data = fromBase64(a.data[0])
-      accounts.push({ address, lamports: BigInt(a.lamports), owner: a.owner, executable: a.executable, data: a.executable ? new Uint8Array() : data })
-      if (!a.executable || address === program) continue
-      if (a.owner === LOADER_V2 || a.owner === LOADER_V1) codes.push({ program: address, code: data })
-      else if (a.owner === UPGRADEABLE_LOADER) {
-        const own = this.app(address)
-        const saved = own && this.hashAt(address, own.slot)
-        if (saved && this.store.has(saved)) codes.push({ program: address, path: this.store.path(saved) })
-        else {
-          const pd = await this.readAccount(programDataAddress(address), 2)
-          if (!pd) return null
-          const code = pd.data.subarray(PROGRAM_DATA_HEADER)
-          if (own) {
-            const head = parseLoaderAccount(pd.data.subarray(0, PROGRAM_DATA_HEADER))
-            if (head?.kind === 'programData') codes.push({ program: address, path: this.store.path(this.store.addVersion(address, head.slot, code, 'chain')) })
-          } else codes.push({ program: address, code: new Uint8Array(code) })
-        }
-      }
-    }
-    return { program, tx, accounts, codes, slot: r.context.slot, time: now() }
   }
 
   async holder(authority: string) {
@@ -468,7 +475,7 @@ export class Pipeline {
   /** Looks at an open upload whose key holds apps: reads the code and finds out which app it is for. */
   async upload(address: string) {
     const u = this.db.prepare('select * from uploads where address = ?').get(address) as { address: string; authority: string | null; gone: number; hash: string | null; matched_at: number | null; first_seen: number; handed_at: number | null } | undefined
-    if (!u?.authority || u.gone) return
+    if (!u?.authority || u.gone || this.store.tight) return
     const apps = (this.db.prepare('select program from programs where authority = ? and closed = 0 order by used desc, slot desc limit 40').all(u.authority) as { program: string }[]).map(r => r.program)
     if (!apps.length) return
     if (!hasPrivateKey(u.authority)) this.jobs.add('holder', u.authority, 4)
@@ -484,10 +491,12 @@ export class Pipeline {
     const code = a.data.subarray(37)
     const hash = hashCode(code)
     const settled = u.hash === hash
+    if (u.hash && !settled) this.store.drop(u.hash, { upload: address })
     this.db.prepare('update uploads set hash = ? where address = ?').run(hash, address)
     // Anyone can hand an upload to a key they do not hold, also an empty one or somebody else's code. So the key alone never
     // names an app: the upload has to be a whole program that looks like the app.
     let match: { program: string; likeness: number } | null = null
+    let best: number | null = null
     if (code[0] === 0x7f) {
       const put = this.store.put(code)
       const candidates: { program: string; path: string }[] = []
@@ -496,10 +505,12 @@ export class Pipeline {
         if (h) candidates.push({ program: p, path: this.store.path(h) })
       }
       const scores = (await this.lab.match(this.store.path(put.hash), candidates).catch(() => [])).sort((x, y) => y.likeness - x.likeness)
+      best = scores[0]?.likeness ?? null
       // the best one has to be good, and clearly better than the next
       if (scores[0] && scores[0].likeness >= MATCH_AT && scores[0].likeness - (scores[1]?.likeness ?? 0) > 0.1) match = scores[0]
     }
-    this.db.prepare('update uploads set match = ?, likeness = ?, matched_at = ? where address = ?').run(match?.program ?? null, match?.likeness ?? null, now(), address)
+    this.db.prepare('update uploads set match = ?, likeness = ?, matched_at = ? where address = ?').run(match?.program ?? null, match?.likeness ?? best, now(), address)
+    if (settled || now() - (u.first_seen || now()) > 1800) this.hooks.onCode?.(address, match?.program ?? null)
     // an upload arrives in pieces, so look again until two reads agree
     if (!settled && now() - (u.first_seen || now()) < 6 * 3600) this.jobs.add('upload', address, 3, 60)
     // a pile of uploads for one app is one piece of news, not a hundred. All of them stay on the page of open uploads.
@@ -512,8 +523,14 @@ export class Pipeline {
     }
   }
 
-  /** Somebody opened the page of an app: do its work first. */
-  /** `first` is for holders of the token: their app is read before everything else that waits. */
+  /** Moves everything that waits for one app up in the line. */
+  raise(program: string, priority: number) {
+    this.db
+      .prepare("update jobs set priority = @n where priority > @n and ((kind in ('save', 'history', 'sources') and key = @p) or (kind = 'rebuild' and key like @p || ':%') or (kind in ('event', 'compare', 'replay', 'explain') and key in (select cast(id as text) from events where program = @p)))")
+      .run({ n: priority, p: program })
+  }
+
+  /** Somebody opened the page of an app: do its work first. `first` is for holders of the token: their app is read before everything else that waits. */
   async asked(program: string, first = false): Promise<boolean> {
     let app = this.app(program)
     if (!app) return false
@@ -531,7 +548,7 @@ export class Pipeline {
       this.db.prepare("insert or replace into sources (program, kind, body, seen_at) values (?, 'asked', '1', ?)").run(program, now())
     }
     // work on the changes of this app that is waiting already moves up too
-    if (first) this.db.prepare("update jobs set priority = -1 where (kind = 'rebuild' and key like ? || ':%') or (kind in ('compare', 'replay', 'explain') and key in (select cast(id as text) from events where program = ?))").run(program, program)
+    if (first) this.raise(program, -1)
     app = undefined
     return true
   }

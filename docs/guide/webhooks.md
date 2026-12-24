@@ -43,7 +43,8 @@ const server = createServer(async (request, response) => {
   if (body.includes('"challenge"')) return response.end(JSON.parse(body).challenge)
   try {
     const message = readWebhook(body, request.headers, process.env.CLAVIS_WEBHOOK_SECRET ?? '')
-    if (message.type !== 'challenge') console.log(message.type, message.event.app.program, message.event.headline)
+    if (message.type === 'holder') console.log(message.topic, message.title, message.url)
+    else if (message.type !== 'challenge') console.log(message.type, message.event.app.program, message.event.headline)
     response.end('ok')
   } catch {
     response.statusCode = 400
@@ -63,6 +64,18 @@ def receive(body: bytes, headers: dict, secret: str):
 ```
 
 `readWebhook` checks the signature and refuses messages that are older than five minutes.
+
+## Messages for holders
+
+A webhook added on [your level page](/docs/levels) gets messages of the type `holder`. They have a `topic`, a `title`, a `text`, a `url` to read more, and the same as `data`.
+
+| Topic | When | From |
+|---|---|---|
+| `wallet` | an app of a watched wallet changed, its key moved, or new code waits for it | Bolt |
+| `tests` | your swaps ran on new code, or a deep test is done | Bolt |
+| `radar` | a known team deployed a new app | Gate |
+| `keys` | the key of one of your apps moved, or its team wallet has new rules | Gate |
+| `reports` | a weekly report is ready | Latch |
 
 ## Signature
 

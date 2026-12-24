@@ -93,6 +93,25 @@ Who could try to get past Clavis, how, and what stops it. The tests named here l
 | Values that are not addresses or numbers | strict parsing, unknown fields refused |
 | Two entries for one app | refused |
 
+## Holders
+
+| Attack | What stops it |
+|---|---|
+| Makes up a pass, or changes the wallet or the time in one | the pass carries a keyed hash of both, compared in constant time |
+| Uses a pass of somebody who removed everything | removing ends all passes of that wallet, and an older signed text is refused |
+| Has a holder sign the text on another site | the text names the site it is for, and moves nothing |
+| Names another wallet in the address or the body | only the pass says who asks. Reports, watched wallets and alerts of others answer like things that do not exist |
+| Reads private answers from a cache on the way | every answer to a pass is marked as not to be stored |
+| Votes, moves the tokens, votes again | all balances are read together at the moment of the count, twice when they do not fit into one question, and the lower one counts |
+| Moves the same tokens through many wallets to give each a level | the balance is read again before long work and every few hours. Limit: between two readings a wallet can keep a level its tokens have left |
+| Makes one node answer wrong to take a level away | a lower balance counts only when it was read twice, an answer from an older slot is ignored, and no answer changes nothing |
+| Fills the test queue | one test at a time, higher levels first, each transaction once for each pair of versions, changes of settings are paced |
+| Puts an insult, an address or the name of a team on the wall | a fixed filter that also reads look-alike letters, and names that are taken are refused |
+| Hands a new app to the key of a known team, to get it on the radar | the radar says who signed. An app that was only handed over is marked, and nobody gets a message about it |
+| Gives an app the name of a known one, to make its key count as known | Limit: names come from public lists, the app itself or its interface, and the app must be in use. The page shows which app it was, with its address |
+| Opens streams until the server is full | five for one wallet, slow readers are cut off, and a level that falls ends them |
+| Puts a formula, markup or a long text into a label | letters, numbers and a few signs, 24 characters, shown as text and only to its owner |
+
 ## Token keeper
 
 | Attack | What stops it |

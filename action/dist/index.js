@@ -1896,7 +1896,7 @@ var ed25519Defaults = /* @__PURE__ */ (() => ({
 }))();
 var ed25519 = /* @__PURE__ */ (() => twistedEdwards(ed25519Defaults))();
 
-// ../packages/sdk/dist/chunk-RGS7V6ZN.js
+// ../packages/sdk/dist/chunk-BBB742LV.js
 var ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 var MAP = new Map([...ALPHABET].map((c, i) => [c, i]));
 function base58encode(bytes) {
@@ -3075,7 +3075,7 @@ function defaultNodes(api = API_ADDRESS) {
   return page ? [PUBLIC_NODES[1], `${api.replace(/\/+$/, "")}/v1/node`] : PUBLIC_NODES;
 }
 
-// ../packages/sdk/dist/chunk-47IXAB47.js
+// ../packages/sdk/dist/chunk-2AJ6NINP.js
 var ApiError = class extends Error {
   constructor(message, status, code) {
     super(message);
@@ -3086,6 +3086,7 @@ var ApiError = class extends Error {
   code;
   name = "ApiError";
 };
+var as = (pass) => pass ? { headers: { "x-clavis-holder": pass } } : {};
 var ClavisApi = class {
   constructor(address = API_ADDRESS, doFetch = (...a) => globalThis.fetch(...a)) {
     this.doFetch = doFetch;
@@ -3141,16 +3142,41 @@ var ClavisApi = class {
   }
   team = async (id) => (await this.get(`/v1/teams/${encodeURIComponent(id)}`)).revisions;
   addRevision = (id, revision) => this.get(`/v1/teams/${encodeURIComponent(id)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(revision) });
+  // ---- for people who hold the token ----
+  /** The four levels, the last count of votes and the wall. */
+  levels = () => this.get("/v1/levels");
+  /** New apps from keys of teams people know. A day behind, and live with the pass of a Gate or Keystone holder. */
+  radar = (pass) => this.get("/v1/radar", as(pass));
+  /** Moves of upgrade keys, and team wallets that changed their rules. */
+  keys = (pass) => this.get("/v1/keys", as(pass));
+  card = (id) => this.get(`/v1/cards/${encodeURIComponent(id)}`);
+  /** Everything a holder sees about their own level. The pass comes from signing in on the site and lasts for a day. */
+  holder = (pass) => this.get("/v1/holder", as(pass));
+  holderWallet = (pass, address) => this.get(`/v1/holder/wallets/${encodeURIComponent(address)}`, as(pass));
+  holderTests = (pass) => this.get("/v1/holder/tests", as(pass));
+  holderReport = (pass, id) => this.get(`/v1/holder/reports/${Math.trunc(id)}`, as(pass));
+  /** The radar and the key watch the moment something happens, for Keystone holders. Returns a function that stops it. */
+  followRadar(options) {
+    return this.listen("/v1/holder/stream", { ...options, headers: { "x-clavis-holder": options.pass } }, (name, data2) => {
+      if (name === "radar") options.onRadar?.(data2);
+      if (name === "keys") options.onKeys?.(data2);
+    });
+  }
   /** Tells you about every change as it happens, and connects again when the line drops. Returns a function that stops it. */
   follow(options) {
+    const path = `/v1/stream${options.apps?.length ? `?apps=${options.apps.join(",")}` : ""}`;
+    return this.listen(path, options, (name, data2) => {
+      if (name === "seen" || name === "ready") options.onEvent(data2, name);
+    });
+  }
+  listen(path, options, take) {
     const stop = new AbortController();
     options.signal?.addEventListener("abort", () => stop.abort());
-    const path = `/v1/stream${options.apps?.length ? `?apps=${options.apps.join(",")}` : ""}`;
     void (async () => {
       let wait = 1e3;
       while (!stop.signal.aborted) {
         try {
-          const res = await this.doFetch(this.address + path, { signal: stop.signal, headers: { accept: "text/event-stream" } });
+          const res = await this.doFetch(this.address + path, { signal: stop.signal, headers: { accept: "text/event-stream", ...options.headers } });
           if (!res.ok || !res.body) throw new ApiError(`The live feed answered ${res.status}.`, res.status, "failed");
           wait = 1e3;
           options.onOpen?.();
@@ -3164,9 +3190,9 @@ var ClavisApi = class {
             const parts = rest.split("\n\n");
             rest = parts.pop();
             for (const part of parts) {
-              const stage = /^event: (seen|ready)$/m.exec(part)?.[1];
+              const name = /^event: (\w+)$/m.exec(part)?.[1];
               const data2 = /^data: (.*)$/m.exec(part)?.[1];
-              if (stage && data2) options.onEvent(JSON.parse(data2), stage);
+              if (name && data2) take(name, JSON.parse(data2));
             }
           }
         } catch (e) {

@@ -26,6 +26,8 @@ export interface Config {
   vapidSubject: string
   tokenMint: string
   perkAmount: string
+  /** Four amounts, lowest first: what a wallet has to hold for Latch, Bolt, Gate and Keystone. */
+  levels: string
   keeperKey: string
   keeperShare: number | null
   /** Smallest amount of SOL the keeper makes a transaction for. */
@@ -58,6 +60,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
     vapidSubject: env.VAPID_SUBJECT ?? env.CLAVIS_SITE_URL ?? 'https://localhost',
     tokenMint: env.CLAVIS_TOKEN_MINT ?? '',
     perkAmount: env.CLAVIS_PERK_AMOUNT ?? '',
+    levels: env.CLAVIS_LEVELS ?? '',
     keeperKey: env.CLAVIS_KEEPER_KEY ?? '',
     keeperShare: share === undefined || share === '' ? null : Number(share),
     keeperLeast: number(env.CLAVIS_KEEPER_LEAST_SOL, 0.05),

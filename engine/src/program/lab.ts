@@ -1,7 +1,7 @@
 import { type ChildProcess, fork } from 'node:child_process'
 import type { Comparison } from './compare.ts'
 import type { Findings } from './findings.ts'
-import type { ReplayResult } from './replay.ts'
+import type { Outcome } from './replay.ts'
 import type { WorkerTask } from './worker.ts'
 
 /** Talks to the worker process, one task at a time, with a time limit. Restarts it when it dies. */
@@ -71,7 +71,7 @@ export class Lab {
   analyse = (path: string) => this.run<Findings>({ kind: 'analyse', path })
   compare = (t: Omit<Extract<WorkerTask, { kind: 'compare' }>, 'kind'>) => this.run<Comparison>({ kind: 'compare', ...t })
   match = (path: string, candidates: { program: string; path: string }[]) => this.run<{ program: string; likeness: number }[]>({ kind: 'match', path, candidates })
-  replay = (t: Omit<Extract<WorkerTask, { kind: 'replay' }>, 'kind'>) => this.run<ReplayResult | null>({ kind: 'replay', ...t })
+  replay = (t: Omit<Extract<WorkerTask, { kind: 'replay' }>, 'kind'>) => this.run<Outcome>({ kind: 'replay', ...t })
 
   close() {
     this.closed = true

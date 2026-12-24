@@ -114,6 +114,7 @@ create table if not exists uploads (
   used_by integer
 );
 create index if not exists uploads_open on uploads(gone, authority);
+create index if not exists uploads_hash on uploads(hash);
 
 create table if not exists holders (
   authority text primary key,
@@ -227,6 +228,174 @@ create table if not exists keeper_actions (
   signature text,
   status text not null
 );
+
+-- one line per code pair and transaction, so nothing is ever run twice
+create table if not exists runs (
+  program text not null,
+  from_hash text not null,
+  to_hash text not null,
+  signature text not null,
+  body text not null,
+  made_at integer not null,
+  primary key (program, from_hash, to_hash, signature)
+);
+create index if not exists runs_made on runs(made_at);
+create index if not exists runs_signature on runs(signature);
+
+-- a transaction with every account it needs, as they were right after it
+create table if not exists captures (
+  signature text primary key,
+  slot integer not null,
+  time integer not null,
+  body blob not null,
+  made_at integer not null
+);
+create table if not exists capture_codes (
+  signature text not null,
+  program text not null,
+  hash text not null,
+  primary key (signature, program)
+);
+create index if not exists capture_codes_program on capture_codes(program);
+create index if not exists capture_codes_hash on capture_codes(hash);
+
+-- people who signed in with a wallet that holds the token. Everything here goes when they press remove.
+create table if not exists members (
+  wallet text primary key,
+  held text not null default '0',
+  decimals integer not null default 0,
+  accounts text not null default '[]',
+  slot integer not null default 0,
+  level integer not null default 0,
+  lower_at integer,
+  checked_at integer not null default 0,
+  tried_at integer not null default 0,
+  created_at integer not null,
+  since integer,
+  seen_at integer not null,
+  card text unique,
+  name text,
+  name_key text unique,
+  vote text,
+  voted_at integer,
+  focus text,
+  focus_at integer,
+  report_at integer,
+  tests_seen integer not null default 0
+);
+create table if not exists removed (
+  who text primary key,
+  at integer not null
+);
+create table if not exists watched (
+  member text not null,
+  wallet text not null,
+  label text,
+  added_at integer not null,
+  primary key (member, wallet)
+);
+create index if not exists watched_wallet on watched(wallet);
+create table if not exists picks (
+  member text not null,
+  program text not null,
+  added_at integer not null,
+  primary key (member, program)
+);
+create index if not exists picks_program on picks(program);
+
+-- wallets somebody watches: only what is public on chain
+create table if not exists tracked (
+  wallet text primary key,
+  last text,
+  read_at integer,
+  next_at integer not null default 0,
+  waiting integer not null default 0,
+  failed text
+);
+create table if not exists tracked_apps (
+  wallet text not null,
+  program text not null,
+  times integer not null default 0,
+  first_at integer not null,
+  last_at integer not null,
+  primary key (wallet, program)
+);
+create index if not exists tracked_apps_program on tracked_apps(program);
+create table if not exists swaps (
+  wallet text not null,
+  signature text not null,
+  slot integer not null,
+  time integer not null,
+  program text not null,
+  swap integer not null,
+  state text not null default 'waiting',
+  body text,
+  primary key (wallet, signature)
+);
+
+create table if not exists rounds (
+  at integer primary key,
+  body text not null
+);
+create table if not exists reports (
+  id integer primary key autoincrement,
+  member text not null,
+  kind text not null,
+  program text,
+  from_at integer not null,
+  to_at integer not null,
+  body text not null,
+  made_at integer not null
+);
+create index if not exists reports_member on reports(member, made_at desc);
+create table if not exists early (
+  upload text primary key,
+  program text not null,
+  from_hash text not null,
+  to_hash text not null,
+  signatures text not null default '[]',
+  made_at integer not null,
+  done integer not null default 0
+);
+create index if not exists early_program on early(program, made_at desc);
+create table if not exists deep (
+  id integer primary key autoincrement,
+  program text not null,
+  from_hash text not null,
+  to_hash text not null,
+  kind text not null,
+  event integer,
+  signatures text not null,
+  planned integer not null,
+  made_at integer not null,
+  done_at integer,
+  unique(program, from_hash, to_hash, kind, made_at)
+);
+create index if not exists deep_program on deep(program, made_at desc);
+
+-- old versions kept as the difference to a newer one
+create table if not exists packed (
+  hash text primary key,
+  base text not null,
+  at integer not null
+);
+create index if not exists packed_base on packed(base);
+
+-- the rules of team wallets, read again and again, and every time they changed
+create table if not exists rules (
+  authority text primary key,
+  body text not null,
+  people text not null,
+  checked_at integer not null
+);
+create table if not exists rule_changes (
+  id integer primary key autoincrement,
+  authority text not null,
+  time integer not null,
+  before text not null,
+  after text not null,
+  people integer not null default 0
+);
 `
 
 export function openDb(path: string): Db {
@@ -238,6 +407,14 @@ export function openDb(path: string): Db {
   // columns that came later
   const has = new Set((db.prepare('select name from pragma_table_info(?)').all('programs') as { name: string }[]).map(r => r.name))
   for (const c of ['deployed_at', 'deployed_slot']) if (!has.has(c)) db.exec(`alter table programs add column ${c} integer`)
+  const column = (table: string, name: string, type: string) => {
+    if (!db.prepare('select 1 from pragma_table_info(?) where name = ?').get(table, name)) db.exec(`alter table ${table} add column ${name} ${type}`)
+  }
+  // 1: the key that holds the app now signed for it. 0: it was handed over, which anybody can do.
+  column('events', 'proven', 'integer')
+  column('subscriptions', 'member', 'text')
+  column('codes', 'back_at', 'integer')
+  db.exec('create index if not exists subscriptions_member on subscriptions(member)')
   return db
 }
 

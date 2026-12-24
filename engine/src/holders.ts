@@ -1,5 +1,6 @@
 import { addressBytes, base58encode, findProgramAddress, fromBase64, Reader, u32le } from '@clavis/core'
 import { ed25519 } from '@noble/curves/ed25519'
+import { createHash } from 'node:crypto'
 import { keysOf, type NodeTransaction } from './chain/loader-tx.ts'
 import type { SolanaNode } from './chain/node.ts'
 import { type Db, now } from './db.ts'
@@ -30,7 +31,7 @@ export const hasPrivateKey = (address: string): boolean => {
 const v4Vault = (wallet: string, index: number) => findProgramAddress([seed('multisig'), addressBytes(wallet), seed('vault'), new Uint8Array([index])], SQUADS_V4)[0]
 const v3Vault = (wallet: string, index: number) => findProgramAddress([seed('squad'), addressBytes(wallet), u32le(index), seed('authority')], SQUADS_V3)[0]
 
-function readTeamWallet(data: Uint8Array, service: 'v3' | 'v4'): { needed: number; members: number; delaySeconds: number } | null {
+export function readTeamWallet(data: Uint8Array, service: 'v3' | 'v4'): { needed: number; members: number; delaySeconds: number; people: string } | null {
   try {
     const r = new Reader(data)
     r.take(8)
@@ -49,7 +50,19 @@ function readTeamWallet(data: Uint8Array, service: 'v3' | 'v4'): { needed: numbe
     }
     const members = r.u32()
     if (needed < 1 || members < 1 || members > 1000 || needed > members) return null
-    return { needed, members, delaySeconds }
+    // who they are, as a hash of the sorted list, only to notice when somebody is swapped for somebody else
+    let people = ''
+    try {
+      const list = Array.from({ length: members }, () => {
+        const key = base58encode(r.take(32))
+        if (service === 'v4') r.u8()
+        return key
+      })
+      people = createHash('sha256').update(list.sort().join()).digest('hex').slice(0, 32)
+    } catch {
+      // the numbers alone still count
+    }
+    return { needed, members, delaySeconds, people }
   } catch {
     return null
   }
@@ -66,7 +79,7 @@ export async function teamWalletFrom(node: SolanaNode, address: string, candidat
     const a = await node.call<{ value: { data: [string, string]; owner: string } | null }>('getAccountInfo', [c, { encoding: 'base64' }], priority)
     if (!a.value || a.value.owner !== (service === 'v4' ? SQUADS_V4 : SQUADS_V3)) continue
     const t = readTeamWallet(fromBase64(a.value.data[0]), service)
-    if (t) return { kind: 'team', address, ...t, wallet: c, service: `Squads ${service}` }
+    if (t) return { kind: 'team', address, needed: t.needed, members: t.members, delaySeconds: t.delaySeconds, wallet: c, service: `Squads ${service}` }
   }
   return null
 }

@@ -18,7 +18,7 @@ export interface Scan {
   done: boolean
   apps: UsedApp[]
   /** Apps that nobody can change. There is nothing to approve for them. */
-  fixed: number
+  fixed: UsedApp[]
   states: Record<string, AppState>
   error: string
 }
@@ -60,7 +60,7 @@ export async function scan(address: string, update: (s: Scan) => void, signal: A
   const before = kept(address)
   const apps = new Map(before.apps.map(a => [a.program, a]))
   const seen = new Set(before.seen)
-  const s: Scan = { read: 0, total: 0, done: false, apps: [], fixed: 0, states: {}, error: '' }
+  const s: Scan = { read: 0, total: 0, done: false, apps: [], fixed: [], states: {}, error: '' }
   const chain = rpc()
   const near = new Rpc(NODES[0] ?? PUBLIC_NODES[1]!, { retries: 2 })
   const far = new Rpc(`${API}/v1/node`, { retries: 3, timeoutMs: 45_000 })
@@ -79,7 +79,7 @@ export async function scan(address: string, update: (s: Scan) => void, signal: A
     if (signal.aborted) return
     const changeable = list.filter(a => s.states[a.program]?.slot && s.states[a.program]!.authority !== null)
     s.apps = changeable.sort((a, b) => Number(b.direct) - Number(a.direct) || b.times - a.times || b.last - a.last)
-    s.fixed = list.filter(a => kinds.get(a.program) === 'permanent' || (s.states[a.program]?.slot && s.states[a.program]!.authority === null)).length
+    s.fixed = list.filter(a => kinds.get(a.program) === 'permanent' || (s.states[a.program]?.slot && s.states[a.program]!.authority === null))
     s.done = last
     update({ ...s })
   }

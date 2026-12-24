@@ -6,6 +6,8 @@ import { Explainer } from './explain/index.ts'
 import { type ExplainModel, OpenRouter } from './explain/model.ts'
 import { Jobs } from './jobs.ts'
 import { log, reason } from './log.ts'
+import { clean } from './clean.ts'
+import { Levels } from './levels/index.ts'
 import { seedNames } from './names.ts'
 import { Pipeline } from './pipeline.ts'
 import { Lab } from './program/lab.ts'
@@ -25,6 +27,7 @@ export interface Engine {
   pipeline: Pipeline
   watcher: Watcher
   explainer: Explainer
+  levels: Levels
   listeners: Set<(e: EventRow, stage: 'seen' | 'ready') => void>
   stop(): void
 }
@@ -38,7 +41,10 @@ export function createEngine(config: Config, options: { node?: SolanaNode; model
   const model = options.model !== undefined ? options.model : config.openrouterKey ? new OpenRouter(config.openrouterKey, { small: config.modelSmall, large: config.modelLarge }, config.siteUrl) : null
   const explainer = new Explainer(db, model)
   const listeners: Engine['listeners'] = new Set()
+  // made below, once the parts it uses are there
+  let levels: Levels | null = null
   const tell = (e: EventRow, stage: 'seen' | 'ready') => {
+    quiet(() => levels?.event(e, stage))
     for (const l of listeners)
       try {
         l(e, stage)
@@ -46,15 +52,17 @@ export function createEngine(config: Config, options: { node?: SolanaNode; model
         log('warn', 'listener failed', { why: reason(err) })
       }
   }
-  const pipeline: Pipeline = new Pipeline(db, node, store, jobs, lab, { onReady: e => tell(e, 'ready'), onUpload: e => tell(e, 'seen') }, async (e, final) => void (await explainer.explain(pipeline, e, final)))
+  const pipeline: Pipeline = new Pipeline(db, node, store, jobs, lab, { onReady: e => tell(e, 'ready'), onUpload: e => tell(e, 'seen'), onCode: (address, program) => quiet(() => levels?.code(address, program)), onDetails: e => quiet(() => levels?.details(e)) }, async (e, final) => void (await explainer.explain(pipeline, e, final)))
   const watcher = new Watcher(db, node, jobs, e => {
     if (e.kind === 'key' || e.kind === 'frozen') void explainer.explain(pipeline, e, false).catch(() => {})
     tell(e, 'seen')
   })
   const keeper = config.tokenMint ? new Keeper(db, node, { mint: config.tokenMint, key: config.keeperKey, share: config.keeperShare, least: config.keeperLeast }) : null
   let stopped = false
+  const parts = { config, db, node, store, jobs, lab, pipeline, watcher, explainer, listeners }
   const engine: Engine = {
-    config, db, node, store, jobs, lab, pipeline, watcher, explainer, listeners,
+    ...parts,
+    levels: null as unknown as Levels,
     stop() {
       stopped = true
       watcher.stop()
@@ -62,6 +70,7 @@ export function createEngine(config: Config, options: { node?: SolanaNode; model
       lab.close()
     },
   }
+  engine.levels = levels = new Levels(engine)
   if (config.watch) void run()
 
   async function run() {
@@ -77,6 +86,12 @@ export function createEngine(config: Config, options: { node?: SolanaNode; model
     seedNames(db)
     lab.setKnown((db.prepare('select program from programs where closed = 0').all() as { program: string }[]).map(r => r.program))
     pipeline.start()
+    if (levels!.on) {
+      levels!.start()
+      void every(30_000, () => levels!.tick(), 5000)
+      void every(600_000, async () => void (await levels!.radar.readRules()), 90_000)
+    }
+    void every(3600_000, async () => void (await clean(db, store, store.dir)), 600_000)
     void every(30_000, async () => {
       const r = await sampleBlock(db, node, watcher.currentSlot() - 60)
       setMeta(db, 'blocks_read', Number(getMeta(db, 'blocks_read') ?? 0) + 1)
@@ -108,6 +123,15 @@ export function createEngine(config: Config, options: { node?: SolanaNode; model
     }
   }
   return engine
+}
+
+/** A mistake in one listener must not stop what was going on. */
+function quiet(f: () => void) {
+  try {
+    f()
+  } catch (e) {
+    log('warn', 'levels missed something', { why: reason(e) })
+  }
 }
 
 /** Old counts fade so that "used" means used lately, and closed uploads are forgotten after a while. */

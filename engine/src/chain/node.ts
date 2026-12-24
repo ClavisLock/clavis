@@ -75,6 +75,11 @@ export class SolanaNode {
       if (n > 0 && n < this.free.length && FIRST_ONLY.has(method)) continue
       const attempts = n === 0 ? (priority === 0 ? 3 : 5) : 2
       for (let i = 0; i < attempts; i++) {
+        // The second free node keeps the transactions of about the last day. While the first one wants quiet, those come from there.
+        if (n === 0 && method === 'getTransaction' && this.free.length > 1 && this.quiet(0, method) > 1500) {
+          const recent = await this.once<T | null>(1, urls[1]!, method, params, priority).catch(() => null)
+          if (recent) return recent
+        }
         try {
           return await this.once<T>(n, urls[n]!, method, params, priority)
         } catch (e) {
@@ -114,7 +119,7 @@ export class SolanaNode {
     await this.turn(`${n}:${GAP[method] ? method : 'default'}`, (GAP[method] ?? GAP.default!) * this.paceFactor, priority)
     let probeDone: (() => void) | undefined
     for (;;) {
-      const pause = Math.max(this.pausedUntil[n]!, this.methodPause.get(`${n}:${method}`) ?? 0) - Date.now()
+      const pause = this.quiet(n, method)
       // somebody is waiting for this answer, so ask the next node instead of waiting here
       if (pause > 1500 && priority === 0) throw new NodeError(`${this.stats[n]!.host} asked to slow down`, 429)
       const heavy = priority > 0 && this.paceFactor > 0 ? this.recent(n) - BURST : 0
@@ -135,6 +140,9 @@ export class SolanaNode {
       }
     }
   }
+
+  /** How long this node still wants no questions of this kind. */
+  private quiet = (n: number, method: string) => Math.max(this.pausedUntil[n]!, this.methodPause.get(`${n}:${method}`) ?? 0) - Date.now()
 
   private recent(n: number): number {
     const t = this.traffic[n]!

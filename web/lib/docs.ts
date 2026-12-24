@@ -5,7 +5,7 @@ import pages from '@/generated/docs.json'
 export const DOCS = [
   ['Understand', ['start', 'lock', 'changes', 'teams', 'extension', 'security']],
   ['Build', ['sdk', 'cli', 'agents', 'github', 'python']],
-  ['Data', ['api', 'webhooks', 'run']],
+  ['Data', ['api', 'webhooks', 'levels', 'run']],
 ] as const
 const text = pages as Record<string, string>
 export const titleOf = (slug: string) => /^# (.+)$/m.exec(text[slug] ?? '')?.[1] ?? slug

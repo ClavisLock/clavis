@@ -36,6 +36,17 @@ export interface RunResult {
   compute: number
   /** Token amounts that moved, by account, only where they moved. */
   tokens: Record<string, string>
+  /** What the people who signed paid and received. Coins of Solana itself have the mint "SOL". */
+  moves?: Move[]
+  /** The app that refused first, when one did. */
+  by?: string
+}
+export interface Move {
+  owner: string
+  mint: string
+  /** In the smallest unit. Below zero was paid, above zero was received. */
+  amount: string
+  decimals: number
 }
 
 export interface ReplayResult {
@@ -49,6 +60,16 @@ export interface ReplayResult {
   same: boolean | null
   /** For accounts whose amount moved in both runs but not by the same number. */
   differences: { account: string; mint: string; mine: boolean; before: string; after: string }[]
+  /** The pools were set back to the amounts they held right before the real transaction, because the price had moved on since. */
+  rewound?: boolean
+}
+
+/** Why a transaction could not be tried. Shown to people as a sentence, never as a result. */
+export type NoRun = 'large' | 'not-called' | 'price' | 'time' | 'accounts' | 'flash' | 'changing' | 'refused'
+export interface Outcome {
+  result: ReplayResult | null
+  why: NoRun | null
+  error: string | null
 }
 
 const SYSTEM = '11111111111111111111111111111111'
@@ -98,7 +119,23 @@ function inPlace(s: Step): Step {
 /** Every instruction at its own place. With an app given, what other apps did there is left empty. */
 export const stepsInPlace = (steps: Step[], only: string | null) => steps.map(s => (only === null || s.program === only || PLAIN.has(s.program) ? inPlace(s) : NOTHING))
 
-export function replay(input: ReplayInput): ReplayResult | null {
+export const replay = (input: ReplayInput): ReplayResult | null => tryReplay(input).result
+
+/** Error numbers that mean the price moved too far, from the public interface of the app, for apps that give no words with them. */
+const PRICE: Record<string, string[]> = { JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4: ['0x1771'] }
+
+/** Which plain reason fits an error that the code which is live gave. */
+export function reasonOf(error: string | null, flash: boolean, by?: string): NoRun {
+  const e = error ?? ''
+  if (by && PRICE[by]?.some(c => e.endsWith(`: ${c}`))) return 'price'
+  if (/slippage|too ?little|too ?much|minimum|exceeds desired|amount_?out|below the|price ?(limit|impact)|insufficient output|max ?sol|min ?sol/i.test(e)) return 'price'
+  if (/expired|deadline|stale|too old|oracle|timestamp|blockhash|nonce/i.test(e)) return 'time'
+  if (flash || /flash/i.test(e)) return 'flash'
+  if (/not ?initiali[sz]ed|account not found|could not run|missing|invalid ?account|uninitiali[sz]ed|not enough account|already in use|not provided|AccountNotFound|IncorrectProgramId/i.test(e)) return 'accounts'
+  return 'refused'
+}
+
+export function tryReplay(input: ReplayInput): Outcome {
   const { tx, program } = input
   const keys = keysOf(tx)
   const m = tx.transaction.message as NodeTransaction['transaction']['message'] & { header: { numRequiredSignatures: number; numReadonlySignedAccounts: number; numReadonlyUnsignedAccounts: number } }
@@ -119,7 +156,10 @@ export function replay(input: ReplayInput): ReplayResult | null {
     if (keys[i.programIdIndex] !== program) return false
     return Buffer.from(base58decode(i.data).subarray(0, 8)).toString('hex') !== EVENT_TAG && i.accounts.length > 1
   })
-  if (!own && !top.some(t => t.program === program)) return null
+  if (!own && !top.some(t => t.program === program)) return { result: null, why: 'not-called', error: null }
+  const amounts = new Map((tx.meta.preTokenBalances ?? []).flatMap(b => (b.uiTokenAmount?.amount !== undefined ? [[keys[b.accountIndex]!, BigInt(b.uiTokenAmount.amount)] as [string, bigint]] : [])))
+  const flash = (tx.meta.logMessages ?? []).some(l => /flash/i.test(l))
+  let shaky = false
 
   /*
    * whole: everything the transaction did.
@@ -127,7 +167,7 @@ export function replay(input: ReplayInput): ReplayResult | null {
    *        does not stop the borrow and the repay of a flash loan from being tried together.
    * one:   a single instruction of this app, also when another app called it.
    */
-  const attempt = (way: 'whole' | 'own' | 'one'): ReplayResult | null => {
+  const attempt = (way: 'whole' | 'own' | 'one', rewound: boolean): ReplayResult | null => {
     const world = new Map([...base].map(([k, a]) => [k, { ...a, data: new Uint8Array(a.data) }]))
     let steps: Step[]
     const signers = new Set<string>()
@@ -155,11 +195,15 @@ export function replay(input: ReplayInput): ReplayResult | null {
         },
       ]
     }
+    if (rewound && !rewind(world, amounts, signers)) return null
     fund(world, signers)
     const before = run(input, world, steps, input.before, signers)
     const again = run(input, world, steps, input.before, signers)
     // A run that does not repeat itself proves nothing.
-    if (before.result.ok !== again.result.ok || (before.result.ok && before.state !== again.state)) return null
+    if (before.result.ok !== again.result.ok || (before.result.ok && before.state !== again.state)) {
+      shaky = true
+      return null
+    }
     const after = run(input, world, steps, input.after, signers)
     const both = before.result.ok && after.result.ok
     const differences: ReplayResult['differences'] = []
@@ -179,16 +223,36 @@ export function replay(input: ReplayInput): ReplayResult | null {
       after: after.result,
       same: both ? before.state === after.state : null,
       differences,
+      ...(rewound ? { rewound: true } : {}),
     }
   }
   const tries: ReplayResult[] = []
-  for (const way of ['whole', 'own', 'one'] as const) {
-    const r = attempt(way)
-    if (r?.before.ok) return r
-    if (r) tries.push(r)
-  }
+  for (const way of ['whole', 'own', 'one'] as const)
+    for (const rewound of [false, true]) {
+      const r = attempt(way, rewound)
+      if (r?.before.ok) return { result: r, why: null, error: null }
+      if (r) tries.push(r)
+    }
   // Nothing ran on the old code. Only the new code running tells something, when it does.
-  return tries.find(r => r.after.ok) ?? null
+  const only = tries.find(r => r.after.ok) ?? null
+  const told = (tries.find(r => reasonOf(r.before.error, false, r.before.by) !== 'refused') ?? tries[0])?.before
+  const error = told?.error ?? null
+  return { result: only, why: only ? null : !tries.length && shaky ? 'changing' : reasonOf(error, flash, told?.by), error }
+}
+
+/** Puts the amounts back that the pools held right before the real transaction. False when nothing is different. */
+function rewind(world: Map<string, AccountCopy>, amounts: Map<string, bigint>, signers: Set<string>): boolean {
+  let moved = false
+  for (const [x, amount] of amounts) {
+    const a = world.get(x)
+    if (!a || !isTokenAccount(a) || signers.has(base58encode(a.data.subarray(32, 64)))) continue
+    const now = amountOf(a.data)
+    if (now === amount) continue
+    dv(a.data).setBigUint64(64, amount, true)
+    if (dv(a.data).getUint32(109, true) === 1) a.lamports += amount - now
+    moved = true
+  }
+  return moved
 }
 
 function nameFrom(logs: string[], program: string): string | null {
@@ -299,6 +363,11 @@ function run(input: ReplayInput, world: Map<string, AccountCopy>, steps: Step[],
   const failed = out instanceof FailedTransactionMetadata
   const meta = failed ? (out as FailedTransactionMetadata).meta() : (out as Exclude<typeof out, FailedTransactionMetadata>)
   const tokens: Record<string, string> = {}
+  const moves = new Map<string, Move>()
+  const move = (owner: string, mint: string, amount: bigint, decimals: number) => {
+    const m = moves.get(`${owner} ${mint}`) ?? { owner, mint, amount: '0', decimals }
+    moves.set(`${owner} ${mint}`, { ...m, amount: (BigInt(m.amount) + amount).toString() })
+  }
   let state = ''
   if (!failed) {
     const hash = new StateHash()
@@ -312,10 +381,40 @@ function run(input: ReplayInput, world: Map<string, AccountCopy>, steps: Step[],
         const moved = now - amountOf(old!.data)
         if (moved) tokens[x] = moved.toString()
       }
+      // Whoever signed: coins, and tokens in accounts that may have been opened or closed on the way.
+      if (signers.has(x)) {
+        const coins = (a.exists ? BigInt(a.lamports) : 0n) - (old?.lamports ?? 0n)
+        if (coins) move(x, 'SOL', coins, 9)
+      }
+      const data = a.exists ? new Uint8Array(a.data) : null
+      const then = isTokenAccount(old) ? old!.data : null
+      const later = a.exists && TOKENS.includes(a.programAddress) && data && (data.length === 165 || (data.length > 165 && data[165] === 2)) ? data : null
+      const either = later ?? then
+      if (either) {
+        const owner = base58encode(either.subarray(32, 64))
+        const mint = base58encode(either.subarray(0, 32))
+        const amount = (later ? amountOf(later) : 0n) - (then ? amountOf(then) : 0n)
+        // an account with wrapped coins that was closed gave its coins back to the wallet, and they are counted there
+        if (signers.has(owner) && amount) move(owner, mint, amount, decimalsOf(world, input.tx, mint))
+      }
     }
     state = hash.done()
   }
-  return { result: { ok: !failed, error: failed ? errorText(out as FailedTransactionMetadata, meta.logs()) : null, compute: Number(meta.computeUnitsConsumed()), tokens }, state, logs: meta.logs() }
+  // wrapped and plain coins are the same money
+  for (const [k, m] of [...moves])
+    if (m.mint === WSOL) {
+      moves.delete(k)
+      move(m.owner, 'SOL', BigInt(m.amount), 9)
+    }
+  const by = failed ? meta.logs().map(l => /^Program (\w+) failed/.exec(l)?.[1]).find(Boolean) : undefined
+  return { result: { ...(by ? { by } : {}), ok: !failed, error: failed ? errorText(out as FailedTransactionMetadata, meta.logs()) : null, compute: Number(meta.computeUnitsConsumed()), tokens, moves: [...moves.values()].filter(m => m.amount !== '0') }, state, logs: meta.logs() }
+}
+
+function decimalsOf(world: Map<string, AccountCopy>, tx: NodeTransaction, mint: string): number {
+  const known = [...(tx.meta.preTokenBalances ?? []), ...(tx.meta.postTokenBalances ?? [])].find(b => b.mint === mint)?.uiTokenAmount?.decimals
+  if (known !== undefined) return known
+  const m = world.get(mint)
+  return isMint(m) ? m!.data[44]! : 0
 }
 
 class StateHash {

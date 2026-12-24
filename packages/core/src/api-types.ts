@@ -1,3 +1,5 @@
+import type { HolderLevel } from './levels.js'
+
 /** What the Clavis read API answers. Shared by the engine, the SDK, the command line and the site. */
 
 export type ChangeLevel = 'same' | 'control' | 'interface' | 'behaviour' | 'logic' | 'rebuild' | 'unknown'
@@ -211,6 +213,8 @@ export interface EngineStatus {
   nodes: { host: string; ok: boolean; lastOk: number | null; calls: number; failures: number; behind?: number | null }[]
   queue: Record<string, number>
   explanations: { rules: number; model: number }
+  /** How full the disk of saved code is, 0 to 1. null when it cannot be read. */
+  disk?: { used: number | null; packed: number }
 }
 
 export interface TokenState {
@@ -220,4 +224,6 @@ export interface TokenState {
   burned: string | null
   actions: { at: number; kind: 'claim' | 'buy' | 'burn'; amount: string; signature: string | null }[]
   perks: { amount: string } | null
+  /** The four levels, when they are on. */
+  levels?: HolderLevel[] | null
 }

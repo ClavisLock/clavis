@@ -18,4 +18,5 @@ It polls public nodes and needs no key. It keeps an SQLite database and the save
 | `CLAVIS_SITE_SECRET` | shared with the site's server, whose requests stand for many visitors |
 | `OPENROUTER_API_KEY` | lets a language model write explanations. Every sentence is still held against the evidence |
 | `CLAVIS_MODEL_SMALL`, `CLAVIS_MODEL_LARGE` | the models for all apps and for much used ones |
+| `CLAVIS_TOKEN_MINT`, `CLAVIS_LEVELS` | the token and the four amounts for the [levels](../docs/guide/levels.md). Levels are off without the token |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | for alerts in the browser |

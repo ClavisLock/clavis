@@ -13,7 +13,7 @@ self.addEventListener('notificationclick', event => {
   event.notification.close()
   // only pages of this site can be opened, whatever the message says
   const path = event.notification.data?.path ?? '/'
-  const url = new URL(/^\/(changes|apps)\/[A-Za-z0-9]+$/.test(path) ? path : '/', self.location.origin)
+  const url = new URL(/^\/((changes|apps)\/[A-Za-z0-9]+|holder(\/(wallets|tests|reports\/\d{1,12}))?|radar(#keys)?)$/.test(path) ? path : '/', self.location.origin)
   event.waitUntil(
     self.clients.matchAll({ type: 'window' }).then(list => {
       const open = list.find(c => new URL(c.url).origin === self.location.origin)

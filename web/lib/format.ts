@@ -38,3 +38,9 @@ export function amount(raw: string, decimals: number): string {
   return (n / unit).toLocaleString('en-US')
 }
 export const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
+/** An amount of a coin, without its sign. As many digits as somebody reads, never more than there are. */
+export function coin(raw: string, decimals: number): string {
+  const n = Math.abs(Number(raw)) / 10 ** decimals
+  if (n === 0) return '0'
+  return n >= 1000 ? n.toLocaleString('en-US', { maximumFractionDigits: 2 }) : n >= 1 ? n.toLocaleString('en-US', { maximumFractionDigits: 4 }) : n.toLocaleString('en-US', { maximumSignificantDigits: 4, maximumFractionDigits: 12 })
+}

@@ -10,6 +10,8 @@ export interface NodeTransaction {
   }
   meta: {
     err: unknown
+    preBalances?: number[]
+    postBalances?: number[]
     logMessages?: string[] | null
     innerInstructions?: { index: number; instructions: RawInstruction[] }[] | null
     loadedAddresses?: { writable: string[]; readonly: string[] } | null
@@ -28,6 +30,7 @@ export interface TokenBalance {
   mint: string
   owner?: string
   programId?: string
+  uiTokenAmount?: { amount: string; decimals: number }
 }
 
 export interface FlatInstruction {
@@ -59,7 +62,8 @@ export type LoaderAction =
   | { kind: 'write'; upload: string; offset: number; bytes: Uint8Array }
   | { kind: 'deploy'; pda: string; program: string; upload: string; authority: string }
   | { kind: 'upgrade'; pda: string; program: string; upload: string; authority: string }
-  | { kind: 'authority'; account: string; from: string; to: string | null }
+  /** `agreed`: the new key signed for it too. Without that, anybody can hand their app to a key they do not hold. */
+  | { kind: 'authority'; account: string; from: string; to: string | null; agreed: boolean }
   | { kind: 'extend'; pda: string; program: string; bytes: number }
   | { kind: 'close'; account: string }
 
@@ -79,7 +83,7 @@ export function loaderActions(tx: NodeTransaction): LoaderAction[] {
         return [{ kind: 'upgrade', pda: a[0]!, program: a[1]!, upload: a[2]!, authority: a[6]! }]
       case 4:
       case 7:
-        return [{ kind: 'authority', account: a[0]!, from: a[1]!, to: a[2] ?? null }]
+        return [{ kind: 'authority', account: a[0]!, from: a[1]!, to: a[2] ?? null, agreed: v.getUint32(0, true) === 7 }]
       case 5:
         return [{ kind: 'close', account: a[0]! }]
       case 6:

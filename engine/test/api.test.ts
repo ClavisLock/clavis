@@ -11,7 +11,7 @@ import { badgeSvg, badgeText } from '../src/api/badge.ts'
 import { Fairness, visitor } from '../src/api/http.ts'
 import { type Api, createApi } from '../src/api/index.ts'
 import { checkTarget, isPublicAddress, outsidePost, type Post, publicAddresses } from '../src/api/outside.ts'
-import { holderMessage } from '../src/api/perks.ts'
+import { oldMessage as holderMessage } from '../src/levels/members.ts'
 import { createEngine, type Engine } from '../src/app.ts'
 import { readConfig } from '../src/config.ts'
 import { buildProgram } from './build.ts'
@@ -320,7 +320,7 @@ describe('token and holders', () => {
     await restart({ CLAVIS_TOKEN_MINT: wallet('mint'), CLAVIS_PERK_AMOUNT: '1000', CLAVIS_REQUESTS_PER_MINUTE: '12' })
     const secret = sha256(new TextEncoder().encode('holder'))
     const w = base58encode(ed25519.getPublicKey(secret))
-    let held = '999000000'
+    let held = '249000000'
     const real = chain.answer.bind(chain)
     chain.answer = (m, p) => (m === 'getTokenAccountsByOwner' ? { value: [{ account: { data: { parsed: { info: { tokenAmount: { amount: held, decimals: 6 } } } } } }] } : real(m, p))
     const at = Math.floor(Date.now() / 1000)

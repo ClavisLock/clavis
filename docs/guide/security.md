@@ -7,6 +7,7 @@
 | The Clavis server | You may read something wrong about a change. The lock still compares with your own approval, so changed code still fails. |
 | A Solana node | A wrong answer can make a transaction fail. It cannot make changed code pass, because the check runs on Solana. |
 | Lighthouse | It runs the check. It has no upgrade key, so it cannot change. |
+| A pass for holders | Whoever has it can read and change the settings of your level for a day. It cannot move anything. Remove everything on your level page ends all passes at once. |
 | Your browser or lock file | Your approvals live there. Whoever can change them can change what you approved. |
 
 ## Limits

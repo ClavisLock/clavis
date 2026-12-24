@@ -51,7 +51,7 @@ export function Header() {
       </div>
       {shown && (
         <nav className="sheet" aria-label="Menu">
-          {[...MAIN, ['/check', 'Check a transaction'], ['/teams', 'Team locks'], ['/alerts', 'Alerts'], ['/early', 'Early warning'], ['/agents', 'AI agents'], ['/status', 'Status']].map(([href, name]) => (
+          {[...MAIN, ['/wallet', 'Wallet check'], ['/radar', 'Launch radar'], ['/holder', 'Your level'], ['/check', 'Check a transaction'], ['/teams', 'Team locks'], ['/alerts', 'Alerts'], ['/early', 'Early warning'], ['/agents', 'AI agents'], ['/status', 'Status']].map(([href, name]) => (
             <Link key={href} href={href!} aria-current={on(href!)} onClick={() => setOpen(null)}>{name}</Link>
           ))}
         </nav>

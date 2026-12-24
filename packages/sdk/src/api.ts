@@ -1,4 +1,4 @@
-import { type AppDetail, type AppLabel, type AppSummary, type BaseApp, type ChangeDetail, type ChangeLevel, API_ADDRESS, type EngineStatus, type FeedEvent, type FeedKind, type OpenUpload, type TeamRevision, type VersionDifference } from '@clavis/core'
+import { type AppDetail, type AppLabel, type AppSummary, type BaseApp, type ChangeDetail, type ChangeLevel, API_ADDRESS, type EngineStatus, type FeedEvent, type FeedKind, type OpenUpload, type TeamRevision, type VersionDifference, type HolderCard, type HolderHome, type HolderTests, type KeyWatch, type KeyWatchItem, type LevelsInfo, type RadarItem, type TeamRadar, type WatchedWalletDetail, type WeeklyReport } from '@clavis/core'
 
 export interface FeedQuery {
   kinds?: FeedKind[]
@@ -31,6 +31,8 @@ export interface FollowOptions {
   onError?(error: Error): void
   signal?: AbortSignal
 }
+
+const as = (pass?: string): RequestInit => (pass ? { headers: { 'x-clavis-holder': pass } } : {})
 
 /** The read API: what changed, in which app, with the evidence. The lock works without it. */
 export class ClavisApi {
@@ -92,16 +94,44 @@ export class ClavisApi {
   team = async (id: string) => (await this.get<{ revisions: TeamRevision[] }>(`/v1/teams/${encodeURIComponent(id)}`)).revisions
   addRevision = (id: string, revision: TeamRevision) => this.get<{ seq: number }>(`/v1/teams/${encodeURIComponent(id)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(revision) })
 
+  // ---- for people who hold the token ----
+
+  /** The four levels, the last count of votes and the wall. */
+  levels = () => this.get<LevelsInfo>('/v1/levels')
+  /** New apps from keys of teams people know. A day behind, and live with the pass of a Gate or Keystone holder. */
+  radar = (pass?: string) => this.get<TeamRadar>('/v1/radar', as(pass))
+  /** Moves of upgrade keys, and team wallets that changed their rules. */
+  keys = (pass?: string) => this.get<KeyWatch>('/v1/keys', as(pass))
+  card = (id: string) => this.get<HolderCard>(`/v1/cards/${encodeURIComponent(id)}`)
+  /** Everything a holder sees about their own level. The pass comes from signing in on the site and lasts for a day. */
+  holder = (pass: string) => this.get<HolderHome>('/v1/holder', as(pass))
+  holderWallet = (pass: string, address: string) => this.get<WatchedWalletDetail>(`/v1/holder/wallets/${encodeURIComponent(address)}`, as(pass))
+  holderTests = (pass: string) => this.get<HolderTests>('/v1/holder/tests', as(pass))
+  holderReport = (pass: string, id: number) => this.get<WeeklyReport>(`/v1/holder/reports/${Math.trunc(id)}`, as(pass))
+  /** The radar and the key watch the moment something happens, for Keystone holders. Returns a function that stops it. */
+  followRadar(options: { pass: string; onRadar?(item: RadarItem): void; onKeys?(item: KeyWatchItem): void; onOpen?(): void; onError?(error: Error): void; signal?: AbortSignal }): () => void {
+    return this.listen('/v1/holder/stream', { ...options, headers: { 'x-clavis-holder': options.pass } }, (name, data) => {
+      if (name === 'radar') options.onRadar?.(data as RadarItem)
+      if (name === 'keys') options.onKeys?.(data as KeyWatchItem)
+    })
+  }
+
   /** Tells you about every change as it happens, and connects again when the line drops. Returns a function that stops it. */
   follow(options: FollowOptions): () => void {
+    const path = `/v1/stream${options.apps?.length ? `?apps=${options.apps.join(',')}` : ''}`
+    return this.listen(path, options, (name, data) => {
+      if (name === 'seen' || name === 'ready') options.onEvent(data as FeedEvent, name)
+    })
+  }
+
+  private listen(path: string, options: { onOpen?(): void; onError?(error: Error): void; signal?: AbortSignal; headers?: Record<string, string> }, take: (name: string, data: unknown) => void): () => void {
     const stop = new AbortController()
     options.signal?.addEventListener('abort', () => stop.abort())
-    const path = `/v1/stream${options.apps?.length ? `?apps=${options.apps.join(',')}` : ''}`
     void (async () => {
       let wait = 1000
       while (!stop.signal.aborted) {
         try {
-          const res = await this.doFetch(this.address + path, { signal: stop.signal, headers: { accept: 'text/event-stream' } })
+          const res = await this.doFetch(this.address + path, { signal: stop.signal, headers: { accept: 'text/event-stream', ...options.headers } })
           if (!res.ok || !res.body) throw new ApiError(`The live feed answered ${res.status}.`, res.status, 'failed')
           wait = 1000
           options.onOpen?.()
@@ -115,9 +145,9 @@ export class ClavisApi {
             const parts = rest.split('\n\n')
             rest = parts.pop()!
             for (const part of parts) {
-              const stage = /^event: (seen|ready)$/m.exec(part)?.[1] as 'seen' | 'ready' | undefined
+              const name = /^event: (\w+)$/m.exec(part)?.[1]
               const data = /^data: (.*)$/m.exec(part)?.[1]
-              if (stage && data) options.onEvent(JSON.parse(data) as FeedEvent, stage)
+              if (name && data) take(name, JSON.parse(data))
             }
           }
         } catch (e) {

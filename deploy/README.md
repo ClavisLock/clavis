@@ -22,7 +22,8 @@ The engine keeps one database and every program version in its data folder, so r
 | `OPENROUTER_API_KEY` | explanations by a language model. Without it fixed rules write them |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | keys for notifications in the browser. Without them the engine makes its own and keeps them in the database |
 
-| `CLAVIS_TOKEN_MINT` | the token the page shows. Empty until there is one |
+| `CLAVIS_TOKEN_MINT` | the token the page shows. Empty until there is one. The levels for holders need it |
+| `CLAVIS_LEVELS` | four amounts of whole tokens, lowest first. `250000,1000000,5000000,10000000` when empty |
 | `CLAVIS_KEEPER_KEY`, `CLAVIS_KEEPER_SHARE`, `CLAVIS_KEEPER_LEAST_SOL` | the settings for buying back and burning. Without all of them the engine only reads |
 
 Health check path: `/health`. A volume that belongs to root needs the service to run as root, which is how the image is set up.

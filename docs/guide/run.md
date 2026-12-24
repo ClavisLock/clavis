@@ -19,6 +19,10 @@ That starts the engine and the site, and prints their addresses. The first list 
 | `CLAVIS_SITE_URL` | address of your site |
 | `OPENROUTER_API_KEY` | lets a language model write explanations. Without it they are written by fixed rules |
 | `PORT` | port of the engine |
+| `CLAVIS_TOKEN_MINT` | address of the token. The levels for holders are off without it |
+| `CLAVIS_LEVELS` | four amounts of whole tokens, lowest first, like `250000,1000000,5000000,10000000` |
+
+The engine makes room by itself before its disk is full. Half uploads go first, then old versions are packed. A version that the feed, a report or a test still points at is never deleted.
 
 The engine needs one small server and a disk. It must run once, not in several copies, because it keeps its own database.
 

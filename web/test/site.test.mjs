@@ -26,11 +26,11 @@ const tell = async line => {
 const api = async path => (await fetch(stack.api + path)).json()
 
 before(async () => {
-  engine = spawn(process.execPath, ['--import', 'tsx', 'test/stack-server.ts'], { cwd: join(root, 'engine'), stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, CLAVIS_QUIET: '1', CLAVIS_REQUESTS_PER_MINUTE: '100000' } })
-  lines = createInterface({ input: engine.stdout })[Symbol.asyncIterator]()
-  stack = JSON.parse((await lines.next()).value)
   const port = await freePort()
   site = `http://localhost:${port}`
+  engine = spawn(process.execPath, ['--import', 'tsx', 'test/stack-server.ts'], { cwd: join(root, 'engine'), stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, STACK_SITE: site, CLAVIS_QUIET: '1', CLAVIS_REQUESTS_PER_MINUTE: '100000' } })
+  lines = createInterface({ input: engine.stdout })[Symbol.asyncIterator]()
+  stack = JSON.parse((await lines.next()).value)
   const env = { ...process.env, CLAVIS_NEXT_DIST: DIST, NEXT_PUBLIC_API_URL: stack.api, NEXT_PUBLIC_SITE_URL: site, NEXT_PUBLIC_NODES: `${stack.node},${stack.node}`, CLAVIS_API: stack.api, NEXT_TELEMETRY_DISABLED: '1' }
   await new Promise((done, no) => execFile('npm', ['run', '-s', 'build'], { cwd: join(root, 'web'), env, maxBuffer: 1e8 }, (e, out, err) => (e ? no(new Error(out + err)) : done())))
   next = spawn(process.execPath, [join(root, 'node_modules/next/dist/bin/next'), 'start', '-p', String(port)], { cwd: join(root, 'web'), env, stdio: 'ignore' })
@@ -51,7 +51,7 @@ after(async () => {
 })
 
 const docs = readdirSync(join(root, 'docs/guide')).filter(f => f.endsWith('.md') && f !== 'index.md').map(f => `/docs/${f.slice(0, -3)}`)
-const pages = () => ['/', '/my-apps', '/check', '/teams', '/alerts', '/feed', '/early', '/apps', `/apps/${stack.app}`, '/built-on', '/extension', '/agents', '/docs', ...docs, '/roadmap', '/token', '/status', '/risk', '/terms', '/privacy']
+const pages = () => ['/', '/my-apps', '/check', '/teams', '/alerts', '/feed', '/early', '/apps', `/apps/${stack.app}`, '/built-on', '/wallet', '/radar', '/votes', '/wall', '/holder', '/holder/wallets', '/holder/tests', '/extension', '/agents', '/docs', ...docs, '/roadmap', '/token', '/status', '/risk', '/terms', '/privacy']
 const withWallet = async (path, clean = true) => {
   const p = await browser.page()
   if (clean) {
@@ -238,8 +238,61 @@ test('alerts name what they are for, and a wrong address is explained', { skip }
   await p.close()
 })
 
+test('the wallet check reads any address, and asks for no wallet', { skip }, async () => {
+  const p = await browser.page()
+  await p.size(1440, 900)
+  await p.go(`${site}/wallet#${stack.user}`)
+  await p.until(`[...document.querySelectorAll('.wrow')].some(r => r.textContent.includes(${JSON.stringify(stack.app.slice(0, 4))}))`)
+  await p.close()
+})
+
+test('a holder signs in, uses the level, and removes everything again', { skip, timeout: 120_000 }, async () => {
+  const p = await withWallet('/holder')
+  const says = text => p.until(`${text}.test(document.body.innerText)`)
+  const main = text => p.until(`(() => { const b = [...document.querySelectorAll('main button')].find(x => ${text}.test(x.textContent) && !x.disabled); b?.click(); return !!b })()`).catch(async e => { throw new Error(`${e.message}\n${(await p.text()).slice(0, 900)}`) })
+  const level = async () => (await p.run(`fetch(${JSON.stringify(stack.api)} + '/v1/holder', { headers: { 'x-clavis-holder': JSON.parse(localStorage.getItem('clavis-holder')).pass } }).then(r => r.json())`))
+  await main('/connect wallet/i')
+  await main('/sign in as a holder/i')
+  // a wallet without tokens reads why, and gets no pass
+  await p.until(`/250,000/.test(document.querySelector('.signin .err')?.textContent)`)
+  assert.equal(await p.run(`localStorage.getItem('clavis-holder')`), null)
+  await tell('hold 10000000')
+  await main('/sign in as a holder/i')
+  await says('/Keystone[\\s\\S]*10,000,000/')
+  assert.equal((await level()).level, 'keystone')
+  await main('/make my card/i')
+  await p.until(`document.querySelector('.hcard img')?.naturalWidth === 1200`)
+  await p.type('input[aria-label="Your name on the wall and on your card"]', 'Blue Heron')
+  await main('/save the name/i')
+  const home = await p.until(`fetch(${JSON.stringify(stack.api)} + '/v1/holder', { headers: { 'x-clavis-holder': JSON.parse(localStorage.getItem('clavis-holder')).pass } }).then(r => r.json()).then(h => h.name === 'Blue Heron' && h.card && h)`)
+  const card = await (await fetch(`${site}/card/${home.card.id}`)).text()
+  assert.ok(card.includes('Blue Heron'), 'the card has no name')
+  assert.ok(!card.includes(stack.user), 'the card shows the wallet')
+  assert.ok(new RegExp(`og:image" content="[^"]*/card/${home.card.id}/opengraph-image`).test(card), 'the card has no picture')
+  // the wall is kept for a short while
+  let wall = ''
+  for (let i = 0; i < 70 && !wall.includes('Blue Heron'); i++) wall = await fetch(`${site}/wall`).then(r => r.text(), () => ''), await sleep(1000)
+  assert.ok(wall.includes('Blue Heron'), 'the name is not on the wall')
+  for (const [path, text] of [['/holder/wallets', '/watch/i'], ['/holder/tests', '/Before it goes live/'], ['/radar', '/known teams/'], ['/votes', '/Your vote/']]) {
+    p.problems.length = 0
+    await p.go(site + path)
+    await says(text)
+    assert.deepEqual(p.problems, [], path)
+  }
+  const pass = JSON.parse(await p.run(`localStorage.getItem('clavis-holder')`)).pass
+  await p.go(`${site}/holder`)
+  await main('/remove everything/i')
+  await main('/yes, remove it all/i')
+  await p.until(`localStorage.getItem('clavis-holder') === null`)
+  assert.equal((await fetch(`${stack.api}/v1/holder`, { headers: { 'x-clavis-holder': pass } })).status, 401)
+  let gone = 200
+  for (let i = 0; i < 45 && gone !== 404; i++) gone = (await fetch(`${site}/card/${home.card.id}`)).status, await sleep(1000)
+  assert.equal(gone, 404)
+  await p.close()
+})
+
 test('without the engine the pages still open and say so', async () => {
   engine.stdin.end()
   await sleep(1500)
-  for (const path of ['/', '/feed', '/apps', '/status', '/token', '/docs/sdk', '/my-apps']) assert.equal((await fetch(site + path)).status, 200, path)
+  for (const path of ['/', '/feed', '/apps', '/status', '/token', '/holder', '/wallet', '/radar', '/votes', '/wall', '/docs/sdk', '/my-apps']) assert.equal((await fetch(site + path)).status, 200, path)
 })

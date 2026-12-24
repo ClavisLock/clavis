@@ -22,6 +22,9 @@ curl "$CLAVIS_API/v1/search?q=jup"
 | `GET /v1/search?q=` | apps by name or address |
 | `GET /v1/stream` | changes as they happen, as server sent events |
 | `GET /v1/badge/{program}.svg` | a small picture for a website |
+| `GET /v1/levels` | the levels for holders, the last count of votes and the wall |
+| `GET /v1/radar` | new apps from the keys of known teams, one day behind |
+| `GET /v1/keys` | upgrade keys that moved, and team wallets with new rules |
 | `GET /v1/status` | how the engine is doing |
 
 ## Feed
@@ -61,6 +64,42 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "if-none-match: $tag" "$CLAVIS_API/v
 ## Fair use
 
 Everybody shares the same engine, so many requests in a short time are slowed down. The answer then has status 429 and says in `retry-after` how many seconds to wait. Nobody is shut out.
+
+## For holders
+
+A pass from signing in on the site raises the limit and opens the parts of [your level](/docs/levels). Send it as a header. It lasts for one day. Treat it like a password.
+
+```text
+curl "$CLAVIS_API/v1/holder" -H "x-clavis-holder: $PASS"
+```
+
+| Address | From | |
+|---|---|---|
+| `GET /v1/holder` | Latch | level, vote, card, watched wallets, alerts and reports |
+| `DELETE /v1/holder` | Latch | removes everything that is kept about the wallet |
+| `PUT /v1/holder/vote` | Latch | `{"program":"..."}` |
+| `GET /v1/holder/reports/{id}` | Latch | one weekly report |
+| `POST /v1/holder/alerts` | Latch | `{"url":"https://...","topics":["reports"]}` |
+| `POST /v1/holder/wallets` | Bolt | `{"address":"...","label":"..."}` |
+| `GET /v1/holder/wallets/{address}` | Bolt | the apps and the last swaps of one watched wallet |
+| `GET /v1/radar`, `GET /v1/keys` | Gate | the same lists without the delay |
+| `GET /v1/holder/tests` | Gate | tests on waiting code and deep tests |
+| `PUT /v1/holder/picks` | Gate | `{"programs":["..."]}`, the apps for deep tests |
+| `PUT /v1/holder/focus` | Keystone | `{"program":"..."}`, the app under constant tests |
+| `PUT /v1/holder/name` | Keystone | `{"name":"..."}` for the wall |
+| `GET /v1/holder/stream` | Keystone | `radar` and `keys` as server sent events |
+
+```ts
+import { ClavisApi } from 'clavis-sdk'
+
+const api = new ClavisApi(process.env.CLAVIS_API)
+const { levels, round } = await api.levels()
+console.log(levels.map(l => `${l.title} from ${l.amount}`), round?.apps.length ?? 0)
+
+export function watch(pass: string) {
+  return api.followRadar({ pass, onRadar: item => console.log(item.kind, item.known.map(a => a.name), item.count) })
+}
+```
 
 ## Badge
 

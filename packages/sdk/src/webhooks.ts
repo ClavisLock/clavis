@@ -1,9 +1,13 @@
-import type { FeedEvent } from '@clavis/core'
+import type { FeedEvent, HolderTopic } from '@clavis/core'
 import { hmac } from '@noble/hashes/hmac'
 import { sha256 } from '@noble/hashes/sha2'
 import { bytesToHex } from '@noble/hashes/utils'
 
-export type WebhookMessage = { type: 'challenge'; challenge: string } | { id: string; type: 'change' | 'ready' | 'key' | 'frozen' | 'closed' | 'upload'; event: FeedEvent }
+export type WebhookMessage =
+  | { type: 'challenge'; challenge: string }
+  | { id: string; type: 'change' | 'ready' | 'key' | 'frozen' | 'closed' | 'upload'; event: FeedEvent }
+  /** For holders: what happened in plain words, where to read it, and the same as data. */
+  | { id: string; type: 'holder'; topic: HolderTopic; title: string; text: string; url: string; data: unknown }
 
 export class WebhookError extends Error {
   override name = 'WebhookError'

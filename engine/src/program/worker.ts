@@ -4,7 +4,7 @@ import { zstdDecompressSync } from 'node:zlib'
 import { addressBytes } from '@clavis/core'
 import { type Analysis, analyse, type IdlSummary, indexKnown } from './findings.ts'
 import { compare, likeness } from './compare.ts'
-import { replay, type ReplayInput } from './replay.ts'
+import { type ReplayInput, tryReplay } from './replay.ts'
 
 const load = (path: string) => new Uint8Array(zstdDecompressSync(readFileSync(path), { maxOutputLength: 12 * 1024 * 1024 }))
 let known: Set<string> | undefined
@@ -39,7 +39,7 @@ function work(t: WorkerTask): unknown {
       })
     }
     case 'replay':
-      return replay({ ...t.input, before: load(t.from), after: load(t.to), codes: t.input.codes.map(c => ({ program: c.program, code: c.code ?? load(c.path!) })) })
+      return tryReplay({ ...t.input, before: load(t.from), after: load(t.to), codes: t.input.codes.map(c => ({ program: c.program, code: c.code ?? load(c.path!) })) })
   }
 }
 

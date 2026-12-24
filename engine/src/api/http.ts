@@ -196,7 +196,7 @@ export function serve(router: Router, options: { trustedProxies: number; allow: 
         },
       }
       const wait = options.allow(request, found.route.cost)
-      if (wait) return fail(429, 'slow-down', `Many requests came from you in a short time. Try again in ${wait} seconds.`, { 'retry-after': String(wait) })
+      if (wait) return fail(429, 'slow-down', `Many requests came from you in a short time. Try again in ${wait === 1 ? 'a second' : `${wait} seconds`}.`, { 'retry-after': String(wait) })
       const answer = await found.route.run(request)
       if (answer && !res.headersSent) send(answer)
     } catch (e) {

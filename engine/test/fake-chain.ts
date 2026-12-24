@@ -34,6 +34,9 @@ export class FakeChain {
   accounts = new Map<string, Account>()
   txs: NodeTransaction[] = []
   asked: Record<string, number> = {}
+  /** The token of the tests: who holds how much of it, in the smallest unit. */
+  mint = wallet('mint')
+  tokens = new Map<string, bigint>()
   /** Answers every question with this instead, to play a broken node. */
   broken: ((method: string) => Response | null) | null = null
   private n = 0
@@ -124,6 +127,13 @@ export class FakeChain {
     })
   }
 
+  /** Gives a wallet an amount of the test token, in whole tokens. */
+  give(owner: string, amount: number) {
+    this.tokens.set(owner, BigInt(amount) * 1_000_000n)
+    this.tick()
+  }
+  private tokenInfo = (owner: string) => ({ data: { parsed: { info: { mint: this.mint, owner, tokenAmount: { amount: String(this.tokens.get(owner) ?? 0n), decimals: 6 } } } } })
+
   answer(method: string, p: any[]): unknown {
     const show = (address: string, encoding: string) => {
       const a = this.accounts.get(address)
@@ -141,7 +151,10 @@ export class FakeChain {
         return this.rows(p[0], p[1])
       case 'getAccountInfo':
         return { context, value: show(p[0], p[1]?.encoding ?? 'base64') }
+      case 'getTokenAccountsByOwner':
+        return { context, value: this.tokens.has(p[0]) && p[1]?.mint === this.mint ? [{ pubkey: wallet(`tokens of ${p[0]}`), account: this.tokenInfo(p[0]) }] : [] }
       case 'getMultipleAccounts':
+        if (p[1]?.encoding === 'jsonParsed') return { context, value: p[0].map((a: string) => [...this.tokens.keys()].filter(o => wallet(`tokens of ${o}`) === a).map(this.tokenInfo)[0] ?? null) }
         return { context, value: p[0].map((a: string) => show(a, 'base64')) }
       case 'getSignaturesForAddress': {
         const o = p[1] ?? {}
