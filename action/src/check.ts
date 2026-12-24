@@ -36,7 +36,7 @@ function changeLine(c: LockFileChange): string {
   const a = c.after as Approval
   switch (c.kind) {
     case 'added':
-      return `New approval, deploy slot ${a.slot}, key held by ${holder(a.authority)}`
+      return `New approval, deploy slot ${a.slot}, key held by ${holder(a.authority)}, settings: ${settingsLine(a)}`
     case 'removed':
       return `Approval removed, it was deploy slot ${b.slot}`
     case 'version':
@@ -45,11 +45,18 @@ function changeLine(c: LockFileChange): string {
       return `Approved upgrade key: ${holder(b.authority)} becomes ${holder(a.authority)}`
     case 'rule':
       return `Rule: ${ruleText(b)} becomes ${ruleText(a)}`
+    case 'settings':
+      return `Approved settings: ${settingsLine(b)} become ${settingsLine(a)}`
     case 'time-limit':
       return `Time limit: ${b.expiresAt ? day(b.expiresAt) : 'none'} becomes ${a.expiresAt ? day(a.expiresAt) : 'none'}`
     case 'label':
       return 'Name or approval date'
   }
+}
+/** How much of the settings an approval covers. A list that got shorter covers less. */
+const settingsLine = (a: Approval) => {
+  const n = a.settings?.accounts.reduce((sum, x) => sum + a.settings!.types[x.type]!.fields.length, 0) ?? 0
+  return n ? `${n} ${n === 1 ? 'value' : 'values'} in ${a.settings!.accounts.length} ${a.settings!.accounts.length === 1 ? 'account' : 'accounts'}` : 'none'
 }
 const ruleText = (a: Approval) => `${a.rule.code === 'exact' ? 'only this version' : a.rule.code === 'wait' ? `newer code after ${a.rule.waitSeconds} seconds` : 'any version'}${a.rule.key ? ', same key' : ''}`
 
@@ -101,7 +108,7 @@ export async function check(input: CheckInput, fetcher?: typeof fetch): Promise<
   const rows = states.map(s => `| ${bad.includes(s) ? 'Stop' : 'Same'} | ${label(s.approval)} | ${plain(describeStatus(s.status))} |`)
   out.summary = [
     '## Clavis', '',
-    bad.length ? `${bad.length} of ${states.length} apps no longer run the code you approved.` : `Every app in ${plain(input.file)} runs the code you approved.`, '',
+    bad.length ? `${bad.length} of ${states.length} apps are not what you approved.` : `Every app in ${plain(input.file)} is what you approved.`, '',
     ...(rows.length ? ['| | App | |', '|---|---|---|', ...rows, ''] : []),
     ...(old ? (out.changes.length ? ['### Approvals this pull request changes', '', 'Look at each one as closely as at code. An approval decides what your transactions may run.', '', '| App | Change |', '|---|---|', ...out.changes.map(c => `| ${label(c)} | ${changeLine(c)} |`), ''] : ['This pull request changes no approvals.', '']) : []),
   ].join('\n')

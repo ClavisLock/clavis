@@ -1,4 +1,4 @@
-import { type AppSummary, ClavisApi, parseLockFile } from 'clavis-sdk'
+import { type AppSettings, type AppSummary, ClavisApi, parseLockFile, settingLabel, settingText, type SettingChange } from 'clavis-sdk'
 import { approveShown } from './approve.ts'
 import { ago, brand, draw, h, holder, link } from './dom.ts'
 import { API, type Answer, type AppLine, type Case, type Finding, type Handover, LEVEL, short, SITE } from './shared.ts'
@@ -22,7 +22,7 @@ function title(f: Finding): [string, string, string] {
   switch (f.case) {
     case 'changed': {
       const changed = f.apps.filter(a => a.state === 'changed')
-      const h1 = changed.length > 1 ? `${changed.length} apps are not what you approved` : first!.status === 'closed' ? `${named(first!)} was closed` : first!.status === 'key-moved' ? `The key of ${named(first!)} moved` : first!.status === 'expired' ? `Your approval of ${named(first!)} ran out` : `${named(first!)} has new code`
+      const h1 = changed.length > 1 ? `${changed.length} apps are not what you approved` : first!.status === 'closed' ? `${named(first!)} was closed` : first!.status === 'key-moved' ? `The key of ${named(first!)} moved` : first!.status === 'expired' ? `Your approval of ${named(first!)} ran out` : first!.status === 'settings' ? (first!.changes.length ? `${named(first!)} changed its settings` : `${named(first!)} uses other settings`) : `${named(first!)} has new code`
       return ['The gate is shut', h1, 'Your lock would stop this transaction. Read what changed, then decide.']
     }
     case 'new':
@@ -48,15 +48,49 @@ function appBox(a: AppLine, info: AppSummary | undefined, showState: boolean): H
       a.approval ? h('div', {}, h('dt', {}, 'You approved'), h('dd', { class: 'mono' }, short(a.approval.codeHash))) : null,
       h('div', {}, h('dt', {}, 'Can be changed by'), h('dd', {}, holder(info?.key))),
       info?.deployedAt && info.slot === a.slot ? h('div', {}, h('dt', {}, 'Code last changed'), h('dd', {}, ago(info.deployedAt))) : null,
-      showState ? h('div', {}, h('dt', {}, 'Your approval'), h('dd', { class: a.state === 'same' ? 'ok' : 'no' }, a.state === 'same' ? 'same code' : a.state === 'new' ? 'none yet' : 'other code')) : null,
+      showState ? h('div', {}, h('dt', {}, 'Your approval'), h('dd', { class: a.state === 'same' ? 'ok' : 'no' }, a.state === 'same' ? (a.approval?.settings ? 'same code and settings' : 'same code') : a.state === 'new' ? 'none yet' : a.status === 'settings' ? 'other settings' : 'other code')) : null,
     ),
   )
   // what changed comes first, it is what the person has to read
   if (a.state === 'changed' && a.approval && a.slot && a.slot !== a.approval.slot) box.insertBefore(whatChanged(a), box.lastElementChild)
-  else if (a.state === 'changed' && a.message) box.append(h('p', { class: 'note' }, a.message))
+  else if (a.state === 'changed' && a.message && !a.changes.length) box.append(h('p', { class: 'note' }, a.message))
+  if (a.changes.length) box.insertBefore(changedSettings(a.changes), box.lastElementChild)
+  if (!a.approval?.settings && a.state === 'new') box.querySelector('dl')!.append(settingsRow(a.program))
   if (a.team) box.append(h('p', { class: 'small' }, `This approval comes from the list of your team, ${a.team.name}. A member renews it there. `, link('Open the list', `${SITE}/teams/${a.team.id}`)))
   if (info?.openUploads && a.state !== 'changed') box.append(h('p', { class: 'small' }, 'New code waits with the key of this app. It can go live at any moment.'))
   return box
+}
+
+const known = new Map<string, Promise<AppSettings | null>>()
+/** Says before the approval whether the settings will be part of it. */
+function settingsRow(program: string): HTMLElement {
+  const dd = h('dd', {}, 'being read')
+  if (!known.has(program)) known.set(program, (async () => {
+    for (let i = 0; i < 4; i++) {
+      const s = await api.settings(program)
+      if (s.state !== 'reading') return s
+      await new Promise(r => setTimeout(r, 2000))
+    }
+    return null
+  })().catch(() => null))
+  void known.get(program)!.then(s => {
+    const n = s?.accounts.reduce((sum, a) => sum + s.types[a.type]!.fields.length, 0) ?? 0
+    dd.textContent = !s ? 'not read, only the code is locked' : n ? `${n} ${n === 1 ? 'value is' : 'values are'} locked too` : 'none that can be read'
+  })
+  return h('div', {}, h('dt', {}, 'Its settings'), dd)
+}
+
+const say = (c: SettingChange, v: string | null) => {
+  const t = settingText(c, v)
+  return c.type === 'pubkey' && t.length > 20 ? short(t) : t
+}
+/** The approved value next to the one that is there now. */
+function changedSettings(list: SettingChange[]): HTMLElement {
+  return h('div', { class: 'what set' },
+    h('span', { class: 'tag l-control' }, 'Settings changed'),
+    ...list.slice(0, 8).map(c => h('div', { class: 'ba' }, h('span', {}, c.name ? settingLabel(c.name) : c.of), h('s', { class: 'mono' }, c.name ? say(c, c.from) : 'approved'), h('b', { class: 'mono' }, c.name ? say(c, c.to) : c.to === null ? 'gone' : 'other'))),
+    list.length > 8 ? h('p', { class: 'small' }, `and ${list.length - 8} more`) : null,
+  )
 }
 
 /** The explanation of the engine. While it still reads the versions, the box asks again. */
@@ -91,9 +125,10 @@ function showFinding(f: Finding, infos: AppSummary[]) {
   const quiet = h('input', { type: 'checkbox', id: 'quiet' })
   const stop = h('button', { class: 'btn line', click: () => void answer('stop') }, 'Stop')
   const on = () => void answer(quiet.checked ? 'without-quiet' : 'without')
-  const main = f.case === 'no-answer' ? h('button', { class: 'btn ink', click: () => void answer('again') }, 'Try again')
+  const main = f.codeFits ? h('button', { class: 'btn ink', click: () => void answer(quiet.checked ? 'code-only-quiet' : 'code-only') }, 'Lock the code only')
+    : f.case === 'no-answer' ? h('button', { class: 'btn ink', click: () => void answer('again') }, 'Try again')
     : warn ? h('button', { class: 'btn ink', click: on }, 'Go on without')
-    : canApprove ? h('button', { class: 'btn ink', id: 'approve' }, f.case === 'changed' ? 'Approve new version' : mine.length > 1 ? `Approve all ${mine.length}` : 'Approve') : null
+    : canApprove ? h('button', { class: 'btn ink', id: 'approve' }, f.case === 'changed' ? (mine.every(a => a.status === 'settings') ? 'Approve new settings' : 'Approve new version') : mine.length > 1 ? `Approve all ${mine.length}` : 'Approve') : null
   if (canApprove)
     main!.addEventListener('click', () => {
       busy = true
@@ -120,7 +155,7 @@ function showFinding(f: Finding, infos: AppSummary[]) {
       error,
       warn && f.key ? h('label', { class: 'tick' }, quiet, h('span', {}, 'Do not ask again on this site while these apps stay the same')) : null,
       h('div', { class: 'acts' }, stop, main),
-      !warn || f.case === 'no-answer' ? h('button', { class: 'tlink plain', click: on }, 'Go on without the lock') : null,
+      !warn || f.case === 'no-answer' || f.codeFits ? h('button', { class: 'tlink plain', click: on }, 'Go on without the lock') : null,
     ),
   )
   calm(main)

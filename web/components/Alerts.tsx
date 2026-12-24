@@ -10,6 +10,7 @@ import { Ago } from './Time'
 const KINDS = [
   ['change', 'New code went live', 'As soon as it is noticed'],
   ['ready', 'The change is explained', 'Some minutes later, with what changed'],
+  ['settings', 'A setting changed', 'A fee, limit, admin key or price feed'],
   ['upload', 'New code is uploaded', 'Before it is live, where there is time'],
   ['key', 'The upgrade key moved', 'Somebody else can change the app'],
   ['frozen', 'The key was removed', 'The code is final from then on'],
@@ -49,7 +50,7 @@ export function Alerts() {
   const own = useApprovals()
   const teamList = useTeams()
   const programs = useMemo(() => [...new Set((own ?? []).map(a => a.program))].slice(0, 500), [own])
-  const [kinds, setKinds] = useState<Kind[]>(['change', 'ready', 'upload', 'key'])
+  const [kinds, setKinds] = useState<Kind[]>(['change', 'ready', 'settings', 'upload', 'key'])
   const [push, setPush] = useState<{ sub: Sub | null; shown: Shown | null; can: 'yes' | 'no' | 'phone' | 'denied' } | null>(null)
   const [hooks, setHooks] = useState<(Sub & { url: string; shown?: Shown })[]>([])
   const [url, setUrl] = useState('')

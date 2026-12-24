@@ -41,6 +41,7 @@ const NO_ANSWER = 'Solana could not be asked about this transaction.'
 
 async function handle(origin: string, ask: PageAsk, alive: () => boolean): Promise<PageAnswer> {
   const transactions = ask.transactions.map(fromBase64)
+  let codeOnly = false
   for (;;) {
     const s = await settings()
     const mode = origin === NO_ADDRESS ? 'lock' : (s.sites[origin] ?? 'lock')
@@ -49,19 +50,24 @@ async function handle(origin: string, ask: PageAsk, alive: () => boolean): Promi
     let names: AppSummary[] = []
     try {
       const { clavis, teamOf } = await openClavis()
-      r = await decide(clavis, { origin, transactions, chain: ask.chain, add: mode === 'lock' }, teamOf)
+      r = await decide(clavis, { origin, transactions, chain: ask.chain, add: mode === 'lock', codeOnly }, teamOf)
       if (!r.ok && r.finding.apps.length) names = await Promise.race([clavis.api.apps(r.finding.apps.map(a => a.program)).catch(() => []), new Promise<AppSummary[]>(done => setTimeout(() => done([]), 2500))])
     } catch (e) {
       r = { ok: false, finding: { case: 'no-answer', origin, detail: e instanceof Error ? e.message : NO_ANSWER, apps: [], count: transactions.length, key: '' } }
     }
     if (r.ok) return { ok: true, transactions: r.transactions.map(t => (t ? toBase64(t) : null)) }
     if (origin === NO_ADDRESS) r.finding.key = ''
+    if (r.finding.codeFits && s.quiet.includes(r.finding.key)) {
+      codeOnly = true
+      continue
+    }
     if (r.finding.key && s.quiet.includes(r.finding.key)) return { ok: true, transactions: transactions.map(() => null) }
     if (!alive()) return { ok: false, message: 'The page was closed.' }
     const a = await show(crypto.randomUUID(), { finding: { ...r.finding, apps: withNames(r.finding.apps, names) } })
     if (a === 'stop') return { ok: false, message: 'You stopped this transaction in Clavis.' }
-    if (a === 'without-quiet' && r.finding.key) await changeSettings({ quiet: [...(await settings()).quiet.filter(k => k !== r.finding.key), r.finding.key].slice(-300) })
-    if (a !== 'again') return { ok: true, transactions: transactions.map(() => null) }
+    if ((a === 'without-quiet' || a === 'code-only-quiet') && r.finding.key) await changeSettings({ quiet: [...(await settings()).quiet.filter(k => k !== r.finding.key), r.finding.key].slice(-300) })
+    if (a === 'code-only' || a === 'code-only-quiet') codeOnly = true
+    else if (a !== 'again') return { ok: true, transactions: transactions.map(() => null) }
   }
 }
 

@@ -1,6 +1,6 @@
 # GitHub check
 
-The check compares `clavis.lock` with Solana on every pull request and once a day. It fails when an app no longer runs the code you approved, and it lists every approval a pull request changes.
+The check compares `clavis.lock` with Solana on every pull request and once a day. It fails when an app is not what you approved any more, in its code or in the settings you approved, and it lists every approval a pull request changes.
 
 ```yaml
 name: Clavis

@@ -4,6 +4,7 @@ import { used } from './clean.ts'
 import { getMeta, now } from './db.ts'
 import { type Holder, holderText, savedHolder } from './holders.ts'
 import type { Comparison } from './program/compare.ts'
+import { settingsText } from './settings/index.ts'
 import { savedInterface, savedSource } from './sources.ts'
 import type { EventRow } from './watch.ts'
 
@@ -42,7 +43,9 @@ export class View {
     let state: FeedEvent['state'] = 'ready'
     let headline = x?.headline ?? ''
     let summary = x ? x.sentences.slice(0, 2).map(s => s.text).join(' ') : ''
-    if (!x)
+    const settings = e.kind === 'settings' ? this.engine.settings.changes(e.id) : null
+    if (settings) ({ headline, summary } = settingsText(settings))
+    else if (!x)
       switch (e.kind) {
         case 'change':
           state = this.busy(e) ? 'working' : 'none'
@@ -68,7 +71,7 @@ export class View {
       }
     return {
       id: e.id, kind: e.kind, app: { ...this.label(e.program), calls: p?.used ?? 0 }, slot: e.slot, time: e.time, timeExact: e.time_exact === 1, seen: e.live ? e.seen : null, level: e.level as ChangeLevel | null, headline, summary, state,
-      fromSlot: e.from_slot, signature: e.signature, key: { from: e.from_key ? this.holder(e.from_key) : null, to: e.to_key || e.kind === 'frozen' ? this.holder(e.to_key) : null }, uploadedAt: e.kind === 'upload' ? e.time : e.upload_from, handedAt: e.handed_at,
+      fromSlot: e.from_slot, signature: e.signature, key: { from: e.from_key ? this.holder(e.from_key) : null, to: e.to_key || e.kind === 'frozen' ? this.holder(e.to_key) : null }, uploadedAt: e.kind === 'upload' ? e.time : e.upload_from, handedAt: e.handed_at, ...(settings ? { settings } : {}),
     }
   }
 
@@ -275,7 +278,7 @@ export class View {
     const lag = (this.db.prepare("select seen - time d from events where kind = 'change' and live = 1 and time_exact = 1 order by id desc limit 100").all() as { d: number }[]).map(r => Math.max(0, r.d))
     const fresh = (seconds: number) => (e.watcher.currentSlot() ? n('select count(*) n from programs where closed = 0 and slot > ?', e.watcher.currentSlot() - Math.floor((seconds * 1000) / e.watcher.slotMs)) : 0)
     const ask = (name: string, key: string, every: number) => ({ name, every, last: e.watcher.answered[key] ?? null, ok: (e.watcher.answered[key] ?? BOOTED) > t - Math.max(120, every * 4) })
-    const questions = [ask('New versions', 'news', 15), ask('Open uploads', 'uploads', 20), ask('Keys and closed apps', 'all', 600), ask('Which apps people use', 'usage', 30), ask('Public source records', 'sources', 3600)]
+    const questions = [ask('New versions', 'news', 15), ask('Open uploads', 'uploads', 20), ask('Keys and closed apps', 'all', 600), ask('Which apps people use', 'usage', 30), ask('Settings of apps', 'settings', 60), ask('Public source records', 'sources', 3600)]
     return {
       ok: questions.slice(0, 2).every(q => q.ok),
       startedAt: Number(getMeta(this.db, 'started_at')) || null,
@@ -285,6 +288,7 @@ export class View {
       changes: { day: n("select count(*) n from events where kind = 'change' and time > ?", t - 86400), week: n("select count(*) n from events where kind = 'change' and time > ?", t - 7 * 86400), total: n("select count(*) n from events where kind = 'change'") },
       freshCode: { day: fresh(86_400), week: fresh(7 * 86_400) },
       compared: n('select count(*) n from comparisons'),
+      settings: { ...e.settings.count(), changes: n("select count(*) n from events where kind = 'settings'") },
       openUploads: n('select count(*) n from uploads where gone = 0'),
       versions: { count: u.versions, files: u.files, bytes: u.raw, stored: u.stored },
       blocksRead: Number(getMeta(this.db, 'blocks_read') ?? 0),

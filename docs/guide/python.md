@@ -24,6 +24,8 @@ except LockError as error:
     print(error.code, error)
 ```
 
+`approve(..., settings=True)` also approves its fees, limits, admin keys and price feeds. More about the [settings lock](/docs/settings).
+
 `transaction` is the unsigned transaction as bytes. With `solders` that is `bytes(tx)`, and `VersionedTransaction.from_bytes(locked.transaction)` takes it back.
 
 ```python

@@ -1,7 +1,7 @@
 'use client'
-import { type Approval, type LockRule, makeApproval, parseApproval, parseLockFile, readCodeFromTwo, Rpc, type TeamPin, writeLockFile } from 'clavis-sdk'
+import { type Approval, type LockRule, makeApproval, parseApproval, parseLockFile, type ApprovedSettings, readCodeFromTwo, readSettings, Rpc, type TeamPin, writeLockFile } from 'clavis-sdk'
 import { useSyncExternalStore } from 'react'
-import { nodes } from './client'
+import { api, nodes } from './client'
 
 /**
  * Approvals live in this browser, in the same form as `clavis.lock`. The server never gets them. What cannot be read is kept
@@ -45,20 +45,45 @@ export const useApprovals = (): Approval[] | null => useSyncExternalStore(subscr
 
 export const useApprovalsBroken = (): boolean => useSyncExternalStore(subscribe, () => current().broken, () => false)
 
+/** What an app is set to now, read from two Solana nodes. The engine only says where the settings are. null: it has none that can be read. */
+async function settingsNow(program: string, tries: number): Promise<ApprovedSettings | null> {
+  for (let i = 0; i < tries; i++) {
+    const map = await api.settings(program)
+    if (map.state === 'none') return null
+    if (map.state === 'ready') {
+      const [first, second] = nodes()
+      const [a, b] = await Promise.all([readSettings(new Rpc(first!, { retries: 2 }), program, map), second === first ? null : readSettings(new Rpc(second!, { retries: 2 }), program, map).catch(() => null)])
+      if (a && b && JSON.stringify(a) !== JSON.stringify(b)) throw new Error('Two Solana nodes do not agree on the settings of this app. Try again in a moment.')
+      return a
+    }
+    await new Promise(r => setTimeout(r, 2000))
+  }
+  throw new Error('The settings of this app are still being read. Try again in a minute, or approve the code alone in the rules.')
+}
+
 /** Approves an app as it is now. `shown` is the version the person saw. When it changed since, nothing is approved. */
-export async function approveApp(program: string, shown: { slot: number | null }, options: { name?: string | null; rule?: LockRule; expiresAt?: number } = {}): Promise<Approval> {
+export async function approveApp(program: string, shown: { slot: number | null }, options: { name?: string | null; rule?: LockRule; expiresAt?: number; /** Its settings too. On unless somebody says no. */ settings?: boolean } = {}): Promise<Approval> {
   const [first, second] = nodes()
   const app = await readCodeFromTwo(new Rpc(first!, { retries: 2 }), new Rpc(second!, { retries: 2 }), program)
   if (shown.slot !== null && app.slot !== shown.slot) throw new Error('This app changed a moment ago. Look at the new version first.')
-  const a = makeApproval(app, { ...(options.rule ? { rule: options.rule } : {}), ...(options.expiresAt ? { expiresAt: options.expiresAt } : {}), ...(options.name ? { name: options.name } : {}) })
+  const had = approvals().find(x => x.program === program)
+  const settings = options.settings === false ? null : await settingsNow(program, had?.settings || options.settings ? 10 : 3).catch(e => {
+    // without an answer from the engine the code can still be approved, and the card says that the settings are not in it
+    if (had?.settings || options.settings) throw e
+    return null
+  })
+  const a = makeApproval(app, { settings, ...(options.rule ? { rule: options.rule } : {}), ...(options.expiresAt ? { expiresAt: options.expiresAt } : {}), ...(options.name ? { name: options.name } : {}) })
   save([...approvals().filter(x => x.program !== program), a])
   return a
 }
-export function changeRule(program: string, rule: LockRule, expiresAt?: number) {
+export async function changeRule(program: string, rule: LockRule, expiresAt?: number, withSettings?: boolean) {
+  const had = approvals().find(a => a.program === program)?.settings
+  const settings = withSettings === false ? null : withSettings && !had ? await settingsNow(program, 10) : (had ?? null)
+  if (withSettings && !settings) throw new Error('This app has no settings that can be read, so they cannot be locked.')
   save(approvals().map(a => {
     if (a.program !== program) return a
-    const { expiresAt: _, ...rest } = a
-    return parseApproval({ ...rest, rule, ...(expiresAt ? { expiresAt } : {}) })
+    const { expiresAt: _, settings: __, ...rest } = a
+    return parseApproval({ ...rest, rule, ...(settings ? { settings } : {}), ...(expiresAt ? { expiresAt } : {}) })
   }))
 }
 export const removeApproval = (program: string) => save(approvals().filter(a => a.program !== program))

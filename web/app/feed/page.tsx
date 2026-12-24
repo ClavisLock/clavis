@@ -10,7 +10,7 @@ export default async function Page() {
   const [first, now] = await Promise.all([feed('used=1&limit=30'), status()])
   return (
     <>
-      <PageHead label="The feed" title="Every code change on Solana." lead="New code, keys that move and uploads that are not live yet, a few seconds after they happen." group="watch">
+      <PageHead label="The feed" title="Every code change on Solana." lead="New code, changed settings, keys that move and uploads that are not live yet, soon after they happen." group="watch">
         {now && (
           <dl className="nums">
             <div><dd>{number(now.freshCode.day)}</dd><dt>apps got new code in 24 hours</dt></div>

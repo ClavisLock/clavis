@@ -6,8 +6,9 @@ import { Boundary } from '@/components/Boundary'
 import { Differences, Explained, Tests } from '@/components/Explained'
 import { HolderFirst } from '@/components/HolderFirst'
 import { Refresh } from '@/components/Refresh'
+import { Changes } from '@/components/Settings'
 import { YourLock } from '@/components/YourLock'
-import { cap, length, moment } from '@/lib/format'
+import { cap, length, moment, short } from '@/lib/format'
 import { change } from '@/lib/server'
 
 type Props = { params: Promise<{ id: string }> }
@@ -46,20 +47,27 @@ export default async function Page({ params }: Props) {
                     {e.state === 'working' && <HolderFirst program={e.app.program} />}
                     {e.state === 'working' && <Refresh every={8} />}
                   </div>
+                ) : e.settings?.length ? (
+                  <div className="sets">
+                    <h2 className="h2s">Before and after</h2>
+                    <Changes list={e.settings} wide />
+                    <p className="set-n">The code of {name} is the same. If you approved it with its settings, your transactions with it stop until you approve the new ones.</p>
+                  </div>
                 ) : <div className="quiet"><b>{e.headline}</b><p>{e.summary}</p></div>}
               </Boundary>
             </div>
             <div className="side">
-              <Boundary><YourLock program={e.app.program} name={e.app.name} slot={code ? null : e.slot} reading={code} /></Boundary>
+              <Boundary><YourLock program={e.app.program} name={e.app.name} slot={code || e.kind === 'settings' ? null : e.slot} reading={code} /></Boundary>
               <dl className="facts-l">
                 {code && e.level && e.level !== 'unknown' && <Fact name="Kind of change"><Link href="/docs/changes">{levelText(e.level)}</Link></Fact>}
-                <Fact name="Went live">{moment(e.time)}</Fact>
+                <Fact name={e.kind === 'settings' ? 'Seen' : 'Went live'}>{moment(e.time)}</Fact>
+                {e.settings?.[0] && <Fact name="Kept in"><a className="tlink mono" href={`https://explorer.solana.com/address/${e.settings[0].account}`} rel="noreferrer">{short(e.settings[0].account)}</a></Fact>}
                 {e.uploadedAt && code && <Fact name="First uploaded">{e.time - e.uploadedAt < 5 ? 'right before' : `${length(e.time - e.uploadedAt)} earlier`}</Fact>}
                 {e.handedAt && code && <Fact name="Handed to the key">{length(e.time - e.handedAt)} earlier</Fact>}
                 {(e.key.from || e.kind === 'key' || e.kind === 'frozen') && <Fact name="Key before"><Holder holder={e.key.from} small /></Fact>}
                 {e.key.to && <Fact name={e.kind === 'key' ? 'Key now' : 'Key holder'}><Holder holder={e.key.to} /></Fact>}
                 {e.signature && <Fact name="Transaction"><a className="tlink" href={`https://explorer.solana.com/tx/${encodeURIComponent(e.signature)}`} rel="noreferrer">See it on Solana</a></Fact>}
-                <Fact name="Noticed">{e.seen ? `${length(e.seen - e.time)} after` : 'later, from the history of the app'}</Fact>
+                {e.kind !== 'settings' && <Fact name="Noticed">{e.seen ? `${length(e.seen - e.time)} after` : 'later, from the history of the app'}</Fact>}
               </dl>
             </div>
           </div>

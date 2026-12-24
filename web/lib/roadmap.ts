@@ -4,6 +4,8 @@ export interface Step {
   name: string
   why: string
   parts: readonly (readonly [title: string, text: string])[]
+  /** Where to read about it, once it works. */
+  done?: string
 }
 
 export const TODAY: readonly (readonly [href: string, title: string, text: string])[] = [
@@ -17,7 +19,8 @@ export const STEPS: readonly Step[] = [
   {
     id: 'settings-lock',
     name: 'Settings lock',
-    why: 'An app can change its fees or its admin without any new code. The lock will cover that too.',
+    done: '/docs/settings',
+    why: 'An app can change its fees or its admin without any new code. The lock covers that too.',
     parts: [
       ['Fees and limits', 'Approve the numbers an app runs on. If one of them moves, your transaction stops.'],
       ['Admin keys', 'See who can change the settings of an app, and stop when that key changes hands.'],

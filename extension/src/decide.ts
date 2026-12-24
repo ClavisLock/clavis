@@ -8,6 +8,8 @@ export interface Question {
   chain?: string | undefined
   /** `warn`: check, but add nothing. */
   add: boolean
+  /** The person said that locking the code is enough where the settings do not fit. */
+  codeOnly?: boolean
 }
 type TeamOf = (program: string) => { id: string; name: string } | null
 
@@ -19,7 +21,7 @@ const line = (a: CheckedApp, teamOf: TeamOf): AppLine => {
   const team = a.approval ? teamOf(a.program) : null
   return {
     program: a.program, name: a.approval?.name ?? null, state: !a.approval ? 'new' : fine ? 'same' : 'changed', message: a.status ? describeStatus(a.status) : null, status: a.status?.status ?? null,
-    slot: a.state?.slot ?? null, authority: a.state?.authority ?? null, approval: a.approval ?? null, team: team && { id: team.id, name: team.name },
+    slot: a.state?.slot ?? null, authority: a.state?.authority ?? null, approval: a.approval ?? null, changes: a.state?.settings?.changes.slice(0, 40) ?? [], fresh: a.state?.settings?.fresh.length ?? 0, team: team && { id: team.id, name: team.name },
   }
 }
 
@@ -31,7 +33,7 @@ export async function decide(clavis: Clavis, q: Question, teamOf: TeamOf = () =>
   if (q.chain && !MAINNET.has(q.chain))
     return { ok: false, finding: { case: 'other-network', origin: q.origin, detail: q.chain.slice(0, 40), apps: [], count: q.transactions.length, key: `${q.origin}|other-network|${q.chain.slice(0, 40)}` } }
   const out: (Uint8Array | null)[] = []
-  const found: { case: Case; detail: string | null; report: TransactionReport | null }[] = []
+  const found: { case: Case; detail: string | null; report: TransactionReport | null; codeFits?: boolean }[] = []
   // one after another, so that a long list does not become a burst of questions to a free node
   for (const bytes of q.transactions) {
     let signed = false
@@ -50,15 +52,18 @@ export async function decide(clavis: Clavis, q: Question, teamOf: TeamOf = () =>
       else found.push({ case: signed ? 'signed' : report.stopped.length ? 'changed' : 'new', detail: null, report })
       continue
     }
-    const r = await clavis.lock(bytes)
+    const r = await clavis.lock(bytes, { settings: q.codeOnly ? 'code-only' : 'refuse' })
     if (r.ok) out.push(r.transaction)
     else if (r.code === 'nothing-to-lock') out.push(null)
     else if (r.code === 'changed') found.push({ case: 'changed', detail: null, report: r.report })
     else if (r.code === 'not-approved') found.push({ case: 'new', detail: null, report: r.report })
+    else if (r.code === 'too-big' && !q.codeOnly && r.report?.apps.some(a => a.approval?.settings) && (await clavis.lock(bytes, { settings: 'code-only' })).ok)
+      found.push({ case: 'no-room', codeFits: true, detail: 'The lock on the code fits into this transaction, the one on the settings does not. Right now the settings are the ones you approved.', report: r.report })
     else found.push({ case: r.code === 'unreadable' ? 'unreadable' : r.code === 'already-signed' ? 'signed' : 'no-room', detail: r.message, report: r.report })
   }
   if (!found.length) return { ok: true, transactions: out }
   const kind = RANK.find(c => found.some(f => f.case === c))!
+  const codeFits = kind === 'no-room' && found.every(f => f.codeFits)
   const lines = new Map<string, AppLine>()
   const order = { changed: 0, new: 1, same: 2 }
   for (const f of found) for (const a of f.report?.apps ?? []) {
@@ -71,10 +76,10 @@ export async function decide(clavis: Clavis, q: Question, teamOf: TeamOf = () =>
   return {
     ok: false,
     finding: {
-      case: kind, origin: q.origin, detail: found.find(f => f.case === kind)!.detail, count: q.transactions.length,
+      case: kind, origin: q.origin, detail: found.find(f => f.case === kind && (codeFits || !f.codeFits))!.detail, count: q.transactions.length, ...(codeFits ? { codeFits } : {}),
       // in a window about approving, the apps that are fine are not worth a line
       apps: kind === 'changed' || kind === 'new' ? apps.filter(a => a.state !== 'same') : apps,
-      key: [q.origin, kind, ...apps.map(a => `${a.program}:${a.slot}:${a.state}`).sort()].join('|'),
+      key: [q.origin, codeFits ? 'code-only' : kind, ...apps.map(a => `${a.program}:${a.slot}:${a.state}`).sort()].join('|'),
     },
   }
 }

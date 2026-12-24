@@ -30,6 +30,7 @@ The answer to your request then holds an `id` and a `secret`. The secret is show
 | `frozen` | the upgrade key was removed |
 | `closed` | the app was closed |
 | `upload` | new code is uploaded and not live yet |
+| `settings` | a fee, limit, admin key or price feed is another one |
 
 ## Receive events
 

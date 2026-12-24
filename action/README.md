@@ -1,6 +1,6 @@
 # GitHub check
 
-Holds `clavis.lock` against Solana. It fails when an app no longer runs the code you approved, and lists every approval a pull request changes.
+Holds `clavis.lock` against Solana. It fails when an app is not what you approved any more, and lists every approval a pull request changes.
 
 ```yaml
 name: Clavis

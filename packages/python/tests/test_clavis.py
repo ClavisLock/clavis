@@ -48,6 +48,62 @@ def test_locks_are_the_same_bytes_as_in_javascript():
     assert done > 40
 
 
+def pattern(n, seed):
+    return bytes((i * 7 + seed) % 256 for i in range(n))
+
+
+def test_the_hash_is_the_one_solana_uses():
+    from clavis_sdk.settings import keccak_256
+    assert keccak_256(b"").hex() == "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"
+    for n, want in EXPECTED["hashes"]:
+        assert keccak_256(pattern(n, 1)).hex() == want
+
+
+def test_settings_are_locked_with_the_same_bytes_as_in_javascript():
+    done = pulled = 0
+    for t in EXPECTED["withSettings"]:
+        raw = base64.b64decode(t["tx"])
+        lock = c.AppLock(t["program"], t["slot"], settings=tuple((s["account"], [(at, pattern(n, t["seed"])) for at, n in s["spans"]]) for s in t["settings"]))
+        if "sha256" not in t:
+            with pytest.raises(c.LockError) as e:
+                c.lock_transaction(raw, [lock], t["tables"])
+            assert e.value.code == t["code"] and getattr(e.value, "missing_bytes", None) == t.get("missing")
+            continue
+        out = c.lock_transaction(raw, [lock], t["tables"])
+        assert (len(out), hashlib.sha256(out).hexdigest()) == (t["size"], t["sha256"])
+        assert c.lock_transaction(out, [lock], t["tables"]) == out
+        done += 1
+        pulled += bool(t["tables"])
+    assert done > 20 and pulled > 5
+
+
+def test_broken_settings_are_refused():
+    good = json.loads(EXPECTED["lockFile"])
+    n = next(i for i, a in enumerate(good["apps"]) if "settings" in a)
+
+    def broken(change):
+        o = json.loads(json.dumps(good))
+        change(o["apps"][n]["settings"])
+        with pytest.raises(c.ApprovalError):
+            c.parse_lock_file(json.dumps(o))
+
+    broken(lambda s: s.update(extra=1))
+    broken(lambda s: s["types"].clear())
+    broken(lambda s: s["accounts"].clear())
+    broken(lambda s: s["accounts"].append(s["accounts"][0]))
+    broken(lambda s: s["accounts"][0].update(type=1))
+    broken(lambda s: s["accounts"][0].update(type=True))
+    broken(lambda s: s["accounts"][0].update(data="AAAA"))
+    broken(lambda s: s["accounts"][0].update(address="x"))
+    broken(lambda s: s["types"][0].update(tag="01"))
+    broken(lambda s: s["types"][0].update(spans=[[8, 42], [40, 32]]))
+    broken(lambda s: s["types"][0].update(spans=[[0, 90]]))
+    broken(lambda s: s["types"][0]["fields"][0].update(kind="other"))
+    broken(lambda s: s["types"][0]["fields"][0].update(type="string"))
+    broken(lambda s: s["types"][0]["fields"][3].update(at=60))
+    broken(lambda s: s["types"][0]["fields"].clear())
+
+
 def test_the_lock_file_is_the_same_file():
     assert c.write_lock_file(c.parse_lock_file(EXPECTED["lockFile"])) == EXPECTED["lockFile"]
 
@@ -135,3 +191,28 @@ def test_from_approval_to_a_stopped_transaction(stack, tmp_path):
     assert stack["ask"]("run " + base64.b64encode(signed).decode()) == {"ok": True}
     with pytest.raises(c.ApiError, match="no app"):
         lock.api.app("11111111111111111111111111111112")
+
+
+def test_a_changed_setting_stops_the_transaction(stack):
+    lock = c.Clavis(node=stack["node"], api=stack["api"])
+    raw = base64.b64decode(stack["withSettings"])
+    run = lambda t: stack["ask"]("run " + base64.b64encode(t).decode())["ok"]  # noqa: E731
+    assert lock.approve(stack["app"], settings=True).settings is None
+    stack["ask"]("settings {}")
+    a = lock.approve(stack["app"], settings=True)
+    assert [f.name for f in a.settings.types[0].fields][:3] == ["trade_fee_bps", "paused", "admin"]
+    r = lock.lock(raw)
+    assert len(r.settings) == 1 and run(r.transaction)
+    stack["ask"]('settings {"fee":500}')
+    assert not run(r.transaction) and run(raw)
+    [seen] = lock.check()
+    assert seen.status == "settings" and [(x.name, x.before, x.after) for x in seen.changes] == [("trade_fee_bps", "30", "500")]
+    with pytest.raises(c.LockError) as e:
+        lock.lock(raw)
+    assert e.value.code == "changed"
+    # an approval with settings keeps them
+    assert lock.approve(stack["app"]).settings is not None
+    assert run(lock.lock(raw).transaction)
+    with pytest.raises(c.LockError) as e:
+        lock.lock(base64.b64decode(stack["noRoom"]))
+    assert e.value.code == "too-big"

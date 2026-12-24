@@ -4,7 +4,7 @@ import { ago, brand, draw, h, link } from './dom.ts'
 import { short, SITE, type SiteMode } from './shared.ts'
 import { changeSettings, openClavis, ownApprovals, removeApproval, settings } from './store.ts'
 
-const rule = (a: Approval) => (a.rule.code === 'exact' ? 'This code only' : a.rule.code === 'wait' ? `New code after ${Math.round(a.rule.waitSeconds! / 3600)} hours` : 'Any code') + (a.rule.key ? ', same key' : '')
+const rule = (a: Approval) => (a.rule.code === 'exact' ? 'This code only' : a.rule.code === 'wait' ? `New code after ${Math.round(a.rule.waitSeconds! / 3600)} hours` : 'Any code') + (a.rule.key ? ', same key' : '') + (a.settings ? ', same settings' : '')
 const fine = (s: AppStatus) => s.status === 'same' || s.status === 'accepted'
 
 async function siteLine(): Promise<HTMLElement | null> {
@@ -47,17 +47,19 @@ async function show() {
       row.replaceChild(right, row.lastElementChild!)
       const more = h('div', { class: 'more' }, h('p', {}, c.message))
       if (!ok && c.status.status !== 'closed') {
-        const yes = h('button', { class: 'btn ink sm' }, 'Approve new version')
+        const changes = c.state.settings?.changes.slice(0, 40) ?? []
+        const only = c.status.status === 'settings'
+        const yes = h('button', { class: 'btn ink sm' }, only ? 'Approve new settings' : 'Approve new version')
         yes.addEventListener('click', () => {
           yes.disabled = true
           yes.textContent = 'Reading the code'
-          approveShown([{ program: a.program, name: a.name ?? null, slot: c.state.slot, authority: c.state.authority, approval: a }]).then(show).catch(e => {
+          approveShown([{ program: a.program, name: a.name ?? null, slot: c.state.slot, authority: c.state.authority, approval: a, changes }]).then(show).catch(e => {
             yes.disabled = false
             yes.textContent = 'Try again'
             more.append(h('p', { class: 'err' }, e instanceof Error ? e.message : 'That did not work.'))
           })
         })
-        more.append(link('What changed', `${SITE}/apps/${a.program}/compare?from=${a.slot}${c.state.slot ? `&to=${c.state.slot}` : ''}`), yes)
+        more.append(only ? link('Its settings', `${SITE}/apps/${a.program}#settings`) : link('What changed', `${SITE}/apps/${a.program}/compare?from=${a.slot}${c.state.slot ? `&to=${c.state.slot}` : ''}`), yes)
       }
       more.append(h('button', { class: 'tlink plain', click: () => void removeApproval(a.program).then(show) }, 'Remove'))
       if (ok) {

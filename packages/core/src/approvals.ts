@@ -1,4 +1,6 @@
 import { isAddress } from './bytes.js'
+import { type ApprovedSettings, checksFor, parseSettings, type SettingChange, type SettingsCheck } from './settings.js'
+import { cleanText } from './text.js'
 
 /**
  * Which checks an approval puts into a transaction.
@@ -29,6 +31,8 @@ export interface Approval {
   expiresAt?: number
   /** Only a label for people. Never used by the lock. */
   name?: string
+  /** A copy of the app's settings when it was approved. With it, the lock also stops when one of them is different. */
+  settings?: ApprovedSettings
 }
 
 /** What the chain says about an app at this moment. */
@@ -39,6 +43,14 @@ export interface AppState {
   authority: string | null
   /** Bytes in the ProgramData account. */
   size?: number
+  /** Only when the approval holds settings: how they differ from the approved ones. */
+  settings?: SettingsState
+}
+
+export interface SettingsState {
+  changes: SettingChange[]
+  /** Settings accounts of the app in this transaction that the approval does not hold. */
+  fresh: { account: string; of: string }[]
 }
 
 export const MAX_WAIT_SECONDS = 90 * 86400
@@ -48,7 +60,7 @@ export class ApprovalError extends Error {
   override name = 'ApprovalError'
 }
 
-const FIELDS = new Set(['v', 'program', 'slot', 'codeHash', 'authority', 'rule', 'approvedAt', 'expiresAt', 'name'])
+const FIELDS = new Set(['v', 'program', 'slot', 'codeHash', 'authority', 'rule', 'approvedAt', 'expiresAt', 'name', 'settings'])
 const RULE_FIELDS = new Set(['code', 'key', 'waitSeconds'])
 const whole = (n: unknown, max = Number.MAX_SAFE_INTEGER): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n <= max
 
@@ -80,6 +92,12 @@ export function parseApproval(input: unknown): Approval {
   }
   if (a.expiresAt !== undefined) out.expiresAt = a.expiresAt as number
   if (a.name !== undefined) out.name = cleanText(a.name as string, MAX_NAME)
+  if (a.settings !== undefined)
+    try {
+      out.settings = parseSettings(a.settings)
+    } catch (e) {
+      bad((e as Error).message)
+    }
   return out
 }
 
@@ -103,7 +121,7 @@ export const EXACT: LockRule = { code: 'exact', key: false }
 /** Makes an approval from what the user was shown. Call this only after the user has said yes. */
 export function makeApproval(
   shown: { program: string; slot: number; codeHash: string; authority: string | null },
-  options: { rule?: LockRule; expiresAt?: number; name?: string; now?: number } = {},
+  options: { rule?: LockRule; expiresAt?: number; name?: string; now?: number; settings?: ApprovedSettings | null } = {},
 ): Approval {
   return parseApproval({
     v: 1,
@@ -115,17 +133,8 @@ export function makeApproval(
     approvedAt: options.now ?? Math.floor(Date.now() / 1000),
     ...(options.expiresAt !== undefined ? { expiresAt: options.expiresAt } : {}),
     ...(options.name ? { name: cleanText(options.name, MAX_NAME) } : {}),
+    ...(options.settings ? { settings: options.settings } : {}),
   })
-}
-
-/** Text from chain or people, made harmless to show: no control, direction or invisible characters. */
-export function cleanText(text: string, max: number): string {
-  return text
-    .normalize('NFC')
-    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, max)
 }
 
 /** Slots take about 200 ms at the shortest. Using a value that is too large would make a wait too short, so it is capped. */
@@ -140,6 +149,8 @@ export type AppStatus =
   | { status: 'waiting'; approvedSlot: number; slot: number; readyAtSlot: number }
   | { status: 'key-moved'; approved: string | null; now: string | null }
   | { status: 'expired'; at: number }
+  /** The code is fine, but a setting is not the approved one, or the transaction uses a settings account nobody approved. */
+  | { status: 'settings'; changes: SettingChange[]; fresh: { account: string; of: string }[] }
   | { status: 'closed' }
 
 /** Compares an approval with the chain, so a person can be told before signing. The transaction itself does not rely on it. */
@@ -148,10 +159,12 @@ export function compareApproval(a: Approval, now: AppState, clock: { slot: numbe
   if (now.slot === null) return { status: 'closed' }
   if (a.expiresAt !== undefined && (clock.time ?? Date.now() / 1000) > a.expiresAt) return { status: 'expired', at: a.expiresAt }
   if (a.rule.key && now.authority !== a.authority) return { status: 'key-moved', approved: a.authority, now: now.authority }
-  if (now.slot === a.slot || a.rule.code === 'any') return { status: 'same' }
+  const s = a.settings ? now.settings : undefined
+  const settings: AppStatus | null = s && (s.changes.length || s.fresh.length) ? { status: 'settings', ...s } : null
+  if (now.slot === a.slot || a.rule.code === 'any') return settings ?? { status: 'same' }
   if (a.rule.code === 'wait' && now.slot > a.slot) {
     const readyAtSlot = now.slot + slotsForWait(a.rule.waitSeconds!, clock.slotMs)
-    return clock.slot >= readyAtSlot ? { status: 'accepted', slot: now.slot } : { status: 'waiting', approvedSlot: a.slot, slot: now.slot, readyAtSlot }
+    return clock.slot >= readyAtSlot ? (settings ?? { status: 'accepted', slot: now.slot }) : { status: 'waiting', approvedSlot: a.slot, slot: now.slot, readyAtSlot }
   }
   return { status: 'changed', approvedSlot: a.slot, slot: now.slot }
 }
@@ -166,6 +179,8 @@ export interface AppLock {
   /** Unix seconds after which the transaction must fail (a time limit). */
   notAfter?: number
   size?: number
+  /** Accounts whose settings must be the approved ones. Only those the transaction uses are checked. */
+  settings?: SettingsCheck[]
 }
 
 /**
@@ -183,5 +198,6 @@ export function lockFor(a: Approval, state?: AppState, slotMs?: number): AppLock
   if (a.rule.key) lock.authority = a.authority
   if (a.expiresAt !== undefined) lock.notAfter = a.expiresAt
   if (state?.size) lock.size = state.size
+  if (a.settings) lock.settings = checksFor(a.settings)
   return lock
 }

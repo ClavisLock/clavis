@@ -37,7 +37,7 @@ Approvals are kept in `clavis.lock`. Put it into your repository like any other 
 ## Good to know
 
 - Nothing can be added to a transaction that is already signed. `lock` says so.
-- The lock is about code. Prices, pools and settings can change without new code.
+- With `settings: true` in `approve`, the fees, limits, admin keys and price feeds of an app are locked too, where they can be read. Prices and pools still change all the time.
 - The check runs in Lighthouse, a Solana program without an upgrade key.
 
 MIT. You use it at your own risk.

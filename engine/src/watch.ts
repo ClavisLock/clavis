@@ -5,7 +5,7 @@ import { type Db, getMeta, now, setMeta } from './db.ts'
 import type { Jobs } from './jobs.ts'
 import { log, reason } from './log.ts'
 
-export type EventKind = 'change' | 'new' | 'key' | 'frozen' | 'closed' | 'upload'
+export type EventKind = 'change' | 'new' | 'key' | 'frozen' | 'closed' | 'upload' | 'settings'
 export interface EventRow {
   id: number
   kind: EventKind

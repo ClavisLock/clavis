@@ -6,11 +6,11 @@ import math
 import os
 import re
 import time
-import unicodedata
 from dataclasses import dataclass
 from typing import Any, Literal, Optional
 
-from ._bytes import is_address
+from ._bytes import clean_text, is_address
+from .settings import ApprovedSettings, parse_settings, settings_json
 
 CodeRule = Literal["exact", "wait", "any"]
 MAX_WAIT_SECONDS = 90 * 86400
@@ -52,21 +52,15 @@ class Approval:
     approved_at: int = 0
     expires_at: Optional[int] = None
     name: Optional[str] = None
+    #: a copy of its fees, limits, admin keys and price feeds. With it, the lock also stops when one of them is different
+    settings: Optional[ApprovedSettings] = None
 
 
 def _whole(n: Any, most: int = 2**53 - 1) -> bool:
     return isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= most
 
 
-_HIDDEN = re.compile("[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]")
-
-
-def clean_text(text: str, most: int) -> str:
-    """Text from chain or people without control, direction or invisible characters."""
-    return re.sub(r"\s+", " ", _HIDDEN.sub(" ", unicodedata.normalize("NFC", text))).strip()[:most]
-
-
-_FIELDS = {"v", "program", "slot", "codeHash", "authority", "rule", "approvedAt", "expiresAt", "name"}
+_FIELDS = {"v", "program", "slot", "codeHash", "authority", "rule", "approvedAt", "expiresAt", "name", "settings"}
 
 
 def parse_approval(o: Any) -> Approval:
@@ -99,7 +93,11 @@ def parse_approval(o: Any) -> Approval:
         if k not in ("code", "key", "waitSeconds"):
             raise ApprovalError(f'unknown field "rule.{str(k)[:40]}"')
     rule = Rule(r.get("code"), r.get("key"), r.get("waitSeconds"))  # type: ignore[arg-type]
-    return Approval(o["program"], o["slot"], o["codeHash"], o["authority"], rule, o["approvedAt"], o.get("expiresAt"), clean_text(o["name"], 60) if "name" in o else None)
+    try:
+        settings = parse_settings(o["settings"]) if "settings" in o else None
+    except ValueError as e:
+        raise ApprovalError(f"settings cannot be read: {e}") from None
+    return Approval(o["program"], o["slot"], o["codeHash"], o["authority"], rule, o["approvedAt"], o.get("expiresAt"), clean_text(o["name"], 60) if "name" in o else None, settings)
 
 
 def approval_json(a: Approval) -> dict:
@@ -109,6 +107,8 @@ def approval_json(a: Approval) -> dict:
     out: dict = {"v": 1, **({"name": a.name} if a.name is not None else {}), "program": a.program, "slot": a.slot, "codeHash": a.code_hash, "authority": a.authority, "rule": rule, "approvedAt": a.approved_at}
     if a.expires_at is not None:
         out["expiresAt"] = a.expires_at
+    if a.settings is not None:
+        out["settings"] = settings_json(a.settings)
     return out
 
 
@@ -172,7 +172,7 @@ class AppState:
     size: Optional[int] = None
 
 
-Status = Literal["same", "accepted", "changed", "waiting", "key-moved", "expired", "closed"]
+Status = Literal["same", "accepted", "changed", "waiting", "key-moved", "expired", "closed", "settings"]
 STATUS_TEXT: dict[str, str] = {
     "same": "The code is the one you approved.",
     "accepted": "The code is newer, and has been live as long as you asked for.",
@@ -181,6 +181,7 @@ STATUS_TEXT: dict[str, str] = {
     "key-moved": "The upgrade key moved since you approved the app.",
     "expired": "Your approval has run out.",
     "closed": "The app was closed.",
+    "settings": "A setting of the app is not the one you approved.",
 }
 
 
@@ -188,7 +189,7 @@ def slots_for_wait(seconds: int, slot_ms: Optional[float] = None) -> int:
     return math.ceil(seconds * 1000 / max(50, min(200, slot_ms if slot_ms is not None else 200)))
 
 
-def compare_approval(a: Approval, now: AppState, slot: int, at: Optional[float] = None, slot_ms: Optional[float] = None) -> Status:
+def compare_approval(a: Approval, now: AppState, slot: int, at: Optional[float] = None, slot_ms: Optional[float] = None, settings_differ: bool = False) -> Status:
     if now.program != a.program:
         raise ValueError("state belongs to another app")
     if now.slot is None:
@@ -198,7 +199,7 @@ def compare_approval(a: Approval, now: AppState, slot: int, at: Optional[float] 
     if a.rule.key and now.authority != a.authority:
         return "key-moved"
     if now.slot == a.slot or a.rule.code == "any":
-        return "same"
+        return "settings" if settings_differ else "same"
     if a.rule.code == "wait" and now.slot > a.slot:
-        return "accepted" if slot >= now.slot + slots_for_wait(a.rule.wait_seconds or 0, slot_ms) else "waiting"
+        return ("settings" if settings_differ else "accepted") if slot >= now.slot + slots_for_wait(a.rule.wait_seconds or 0, slot_ms) else "waiting"
     return "changed"

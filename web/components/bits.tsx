@@ -29,12 +29,12 @@ export function AppName({ app, plain }: { app: AppLabel; plain?: boolean }) {
 }
 
 const LEVEL: Record<ChangeLevel, string> = { same: 'Same code', control: 'Control changed', interface: 'Instructions changed', behaviour: 'Behaviour changed', logic: 'Logic changed', rebuild: 'Rebuilt', unknown: 'Not compared' }
-const KIND: Record<FeedEvent['kind'], string> = { change: 'New code', new: 'First deploy', key: 'Key moved', frozen: 'Key removed', closed: 'Closed', upload: 'Early warning' }
+const KIND: Record<FeedEvent['kind'], string> = { change: 'New code', new: 'First deploy', key: 'Key moved', frozen: 'Key removed', closed: 'Closed', upload: 'Early warning', settings: 'Settings changed' }
 export const levelText = (l: ChangeLevel) => LEVEL[l]
 
 export function EventTag({ event: e }: { event: FeedEvent }) {
   if (e.kind === 'upload') return <span className="tag w">{KIND.upload}</span>
-  if (e.kind === 'key' || e.kind === 'frozen') return <span className="tag k">{KIND[e.kind]}</span>
+  if (e.kind === 'key' || e.kind === 'frozen' || e.kind === 'settings') return <span className="tag k">{KIND[e.kind]}</span>
   if (e.kind === 'change' && e.state === 'working') return <span className="tag">Reading</span>
   if (e.kind === 'change' && e.level && e.level !== 'unknown') return <span className={`tag l-${e.level}`}>{LEVEL[e.level]}</span>
   return <span className="tag">{KIND[e.kind]}</span>

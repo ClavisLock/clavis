@@ -1,9 +1,10 @@
 import { type AppLock } from './approvals.js'
-import { equalBytes, isAddress, u32le, view } from './bytes.js'
-import { clockSlotCheck, clockTimeCheck, decodeCheck, type DecodedCheck, programDataCheck } from './lighthouse.js'
+import { equalBytes, isAddress, toHex, u32le, view } from './bytes.js'
+import { accountCheck, clockSlotCheck, clockTimeCheck, decodeCheck, type DecodedCheck, programDataCheck } from './lighthouse.js'
 import { programDataAddress } from './loader.js'
 import { isSigned, MAX_INSTRUCTIONS, type ParsedTransaction, parseTransaction, serializeTransaction, SIZE_LIMIT } from './message.js'
 import { COMPUTE_BUDGET, LIGHTHOUSE } from './programs.js'
+import type { SettingsCheck } from './settings.js'
 
 export interface LockOptions {
   /** Contents of the lookup tables the transaction uses. Needed to notice apps that are listed only there. */
@@ -16,6 +17,8 @@ export type LockResult =
       transaction: Uint8Array
       /** Apps whose checks are now in the transaction. */
       locked: string[]
+      /** Settings accounts whose approved values are now checked by the transaction. */
+      settings: string[]
       addedBytes: number
       size: number
       sizeLimit: number
@@ -28,6 +31,7 @@ export type LockResult =
 
 export const COMPUTE_PER_APP = 2_500
 export const COMPUTE_PER_CLOCK = 1_500
+export const COMPUTE_PER_SETTINGS = 4_000
 const LIGHTHOUSE_LOADED_BYTES = 500_000
 const UNKNOWN_APP_BYTES = 10_485_760
 const MAX_COMPUTE = 1_400_000
@@ -59,6 +63,12 @@ export function lockTransaction(input: Uint8Array | ParsedTransaction, locks: Ap
   if (merged.notBeforeSlot !== undefined) wanted.push({ account: null, data: clockSlotCheck(merged.notBeforeSlot) })
   if (merged.notAfter !== undefined) wanted.push({ account: null, data: clockTimeCheck(merged.notAfter) })
 
+  // Settings are read by the app from accounts of this transaction. One that is not in it cannot matter to it.
+  const inside = new Set([...tx.accounts, ...tx.lookups.flatMap(l => [...l.writable, ...l.readonly].map(i => options.tables?.[l.table]?.[i] ?? ''))])
+  const used = merged.settings.filter(s => inside.has(s.account))
+  for (const s of used) for (const data of accountCheck(s.spans)) wanted.push({ account: s.account, data })
+  const settings = [...new Set(used.map(s => s.account))]
+
   // Only accounts written in the transaction itself count. What a lookup table holds is known from a node, and a node can lie.
   const existing = tx.instructions.filter(i => tx.accounts[i.program] === LIGHTHOUSE)
   const missing = wanted.filter(
@@ -68,42 +78,53 @@ export function lockTransaction(input: Uint8Array | ParsedTransaction, locks: Ap
   const limit = SIZE_LIMIT[tx.version]
   if (!missing.length) {
     const bytes = input instanceof Uint8Array ? input : serializeTransaction(tx)
-    return { ok: true, transaction: bytes, locked, addedBytes: 0, size: bytes.length, sizeLimit: limit }
+    return { ok: true, transaction: bytes, locked, settings, addedBytes: 0, size: bytes.length, sizeLimit: limit }
   }
   if (isSigned(tx)) return { ok: false, code: 'already-signed' }
 
-  const next = appendReadonly(tx, [LIGHTHOUSE, ...missing.flatMap(m => (m.account ? [m.account] : []))])
+  // What a lookup table holds can only be told by a node. So a settings account is written into the transaction itself: then the app
+  // reads exactly the account that is checked, whatever the node said.
+  const open = settings.reduce((t, account) => pullFromTable(t, account, options.tables ?? {}), tx)
+  const next = appendReadonly(open, [LIGHTHOUSE, ...missing.flatMap(m => (m.account ? [m.account] : []))])
   const lighthouse = next.accounts.indexOf(LIGHTHOUSE)
   next.instructions.push(...missing.map(m => ({ program: lighthouse, accounts: m.account ? [next.accounts.indexOf(m.account)] : [], data: m.data })))
 
   const clocks = missing.filter(m => m.account === null).length
+  const accountChecks = missing.filter(m => m.account !== null && settings.includes(m.account)).length
   const loaded = merged.apps.reduce((n, l) => n + (l.size ?? UNKNOWN_APP_BYTES) + 128, 0)
-  raiseLimits(next, (missing.length - clocks) * COMPUTE_PER_APP + clocks * COMPUTE_PER_CLOCK, loaded + LIGHTHOUSE_LOADED_BYTES)
+  raiseLimits(next, (missing.length - clocks - accountChecks) * COMPUTE_PER_APP + clocks * COMPUTE_PER_CLOCK + accountChecks * COMPUTE_PER_SETTINGS, loaded + LIGHTHOUSE_LOADED_BYTES)
 
   const total = next.accounts.length + next.lookups.reduce((n, l) => n + l.writable.length + l.readonly.length, 0)
   if (total > MAX_ACCOUNTS) return { ok: false, code: 'too-many', what: 'accounts', limit: MAX_ACCOUNTS }
   if (next.instructions.length > MAX_INSTRUCTIONS) return { ok: false, code: 'too-many', what: 'instructions', limit: MAX_INSTRUCTIONS }
   const bytes = serializeTransaction(next)
   if (bytes.length > limit) return { ok: false, code: 'too-big', size: bytes.length, sizeLimit: limit, missingBytes: bytes.length - limit }
-  return { ok: true, transaction: bytes, locked, addedBytes: bytes.length - before, size: bytes.length, sizeLimit: limit }
+  return { ok: true, transaction: bytes, locked, settings, addedBytes: bytes.length - before, size: bytes.length, sizeLimit: limit }
 }
 
 function mergeLocks(locks: AppLock[]) {
   const seen = new Set<string>()
   const apps: AppLock[] = []
+  const settings: SettingsCheck[] = []
+  const checks = new Set<string>()
   let notBeforeSlot: number | undefined
   let notAfter: number | undefined
   for (const l of locks) {
     if (l.notBeforeSlot !== undefined) notBeforeSlot = Math.max(notBeforeSlot ?? 0, l.notBeforeSlot)
     if (l.notAfter !== undefined) notAfter = Math.min(notAfter ?? Infinity, l.notAfter)
     if (l.slot === undefined && l.authority === undefined) throw new Error('a lock must check the code or the key')
+    for (const s of l.settings ?? []) {
+      const key = `${s.account}:${s.spans.map(x => `${x.at}=${toHex(x.data)}`).join()}`
+      if (!checks.has(key)) settings.push(s)
+      checks.add(key)
+    }
     const id = `${l.program}:${l.slot}:${l.authority}`
     if (!seen.has(id)) {
       seen.add(id)
       apps.push(l)
     }
   }
-  return { apps, notBeforeSlot, notAfter }
+  return { apps, settings, notBeforeSlot, notAfter }
 }
 
 function accountAt(tx: ParsedTransaction, index: number, tables: Record<string, string[]> = {}): string | undefined {
@@ -115,6 +136,30 @@ function accountAt(tx: ParsedTransaction, index: number, tables: Record<string, 
       at -= l[kind].length
     }
   return undefined
+}
+
+/** Moves one account out of a lookup table into the transaction itself. Its place among the writable or read only accounts stays right. */
+function pullFromTable(tx: ParsedTransaction, account: string, tables: Record<string, string[]>): ParsedTransaction {
+  if (tx.accounts.includes(account)) return tx
+  const fixed = tx.accounts.length
+  let at = fixed
+  for (const kind of ['writable', 'readonly'] as const)
+    for (const [n, l] of tx.lookups.entries())
+      for (const [i, index] of l[kind].entries()) {
+        const old = at++
+        if (tables[l.table]?.[index] !== account) continue
+        const place = kind === 'writable' ? fixed - tx.readonlyOthers : fixed
+        // everything from its new place up to its old one moves back by one
+        const move = (x: number) => (x === old ? place : x >= place && x < old ? x + 1 : x)
+        return {
+          ...tx,
+          accounts: [...tx.accounts.slice(0, place), account, ...tx.accounts.slice(place)],
+          readonlyOthers: tx.readonlyOthers + (kind === 'readonly' ? 1 : 0),
+          instructions: tx.instructions.map(x => ({ program: move(x.program), accounts: x.accounts.map(move), data: x.data })),
+          lookups: tx.lookups.map((x, k) => (k === n ? { ...x, [kind]: x[kind].filter((_, j) => j !== i) } : x)).filter(x => x.writable.length + x.readonly.length > 0),
+        }
+      }
+  return tx
 }
 
 /** Adds read only accounts after the listed ones and moves every index that points behind them. */

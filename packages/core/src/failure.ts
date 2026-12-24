@@ -7,7 +7,9 @@ import { LIGHTHOUSE } from './programs.js'
 export interface LockStop {
   /** The app whose check failed, or null when it was a time limit or a wait. */
   program: string | null
-  reason: 'code' | 'key' | 'wait' | 'time-limit'
+  reason: 'code' | 'key' | 'settings' | 'wait' | 'time-limit'
+  /** The settings account that is not as approved. */
+  account?: string
 }
 
 /**
@@ -26,6 +28,10 @@ export function readStop(error: unknown, tx: ParsedTransaction, locks: AppLock[]
   if (check.kind === 'clockSlot') return { program: null, reason: 'wait' }
   if (check.kind === 'clockTime') return { program: null, reason: 'time-limit' }
   const account = tx.accounts[ix.accounts[0] ?? -1]
+  if (check.kind === 'account') {
+    const app = locks.find(l => l.settings?.some(s => s.account === account))
+    return app ? { program: app.program, reason: 'settings', account: account! } : null
+  }
   const lock = locks.find(l => programDataAddress(l.program) === account)
   return { program: lock?.program ?? null, reason: check.slot === undefined || part === 1 ? 'key' : 'code' }
 }

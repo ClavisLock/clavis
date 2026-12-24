@@ -213,6 +213,63 @@ test('new code shuts the gate, and the window says what changed', { skip }, asyn
   assert.equal((await tell(`run ${r.value.signed}`)).ok, true)
 })
 
+test('settings are locked too, and a changed fee shuts the gate with the old value next to the new one', { skip }, async () => {
+  const values = t => readChecks(parseTransaction(bytes(t))).filter(c => c.check.kind === 'account').length
+  await tell('settings {}')
+  await fresh()
+  await start('one', 'v0', stack.withSettings)
+  let w = await ask()
+  await w.until(`/6 values are locked too/.test(document.body.innerText)`)
+  await w.click('Approve')
+  let r = await outcome()
+  assert.equal(r.ok, true, r.message)
+  assert.ok(values(r.value.signed) > 0)
+  assert.equal((await tell(`run ${r.value.signed}`)).ok, true)
+  const early = r.value.signed
+
+  await tell('settings {"fee":500}')
+  assert.equal((await tell(`run ${early}`)).ok, false)
+  await start('one', 'v0', stack.withSettings)
+  w = await ask()
+  assert.match(await w.text(), /the gate is shut[\s\S]*changed its settings[\s\S]*trade fee[\s\S]*0\.3%[\s\S]*5%/i)
+  await picture(w, 'settings-changed')
+  await w.click('Approve new settings')
+  r = await outcome()
+  assert.equal(r.ok, true, r.message)
+  assert.equal((await tell(`run ${r.value.signed}`)).ok, true)
+})
+
+test('when the settings do not fit, locking only the code is a choice, never a surprise', { skip }, async () => {
+  const kinds = t => new Set(readChecks(parseTransaction(bytes(t))).map(c => c.check.kind))
+  const count = (await wallet('got')).length
+  await start('one', 'v0', stack.noRoom)
+  let w = await ask()
+  assert.match(await w.text(), /the lock does not fit[\s\S]*the one on the settings does not/i)
+  await picture(w, 'code-only')
+  await w.click('Stop')
+  assert.equal((await outcome()).ok, false)
+  assert.equal((await wallet('got')).length, count)
+  await start('one', 'v0', stack.noRoom)
+  w = await ask()
+  await w.run(`document.getElementById('quiet').click()`)
+  await w.click('Lock the code only')
+  let r = await outcome()
+  assert.equal(r.ok, true, r.message)
+  assert.deepEqual([...kinds(r.value.signed)], ['programData'])
+  // said once for this site and this version: the code is still locked
+  await start('one', 'v0', stack.noRoom)
+  r = await outcome()
+  assert.deepEqual([...kinds(r.value.signed)], ['programData'])
+  // and a setting that changes opens the window all the same
+  await tell('settings {"fee":600}')
+  await start('one', 'v0', stack.noRoom)
+  w = await ask()
+  assert.match(await w.text(), /changed its settings/i)
+  await w.click('Stop')
+  assert.equal((await outcome()).ok, false)
+  await tell('settings {"fee":500}')
+})
+
 test('closing the window means no', { skip }, async () => {
   await start('one', 'v0', stack.both)
   const w = await ask()

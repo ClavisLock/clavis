@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useApprovals } from '@/lib/approvals'
 import { api } from '@/lib/client'
 import { AppName, EventTag, Holder } from './bits'
+import { Changes } from './Settings'
 import { Ago } from './Time'
 
 export const hrefOf = (e: FeedEvent) => (e.kind === 'upload' ? `/apps/${e.app.program}` : `/changes/${e.id}`)
@@ -16,7 +17,7 @@ export function EventRow({ event: e, fresh }: { event: FeedEvent; fresh?: boolea
       <div className="who"><AppName app={e.app} /><EventTag event={e} /></div>
       <div className="what">
         <Link href={hrefOf(e)}><b>{e.headline}</b></Link>
-        <p>{e.summary}</p>
+        {e.settings?.some(c => c.name) ? <Changes list={e.settings.filter(c => c.name).slice(0, 3)} more={e.settings.filter(c => c.name).length - 3} /> : <p>{e.summary}</p>}
       </div>
       <div className="by">{(e.kind === 'key' || e.kind === 'frozen') && e.key.to ? <Holder holder={e.key.to} small /> : <Link className="tlink" href={hrefOf(e)}>{e.kind === 'change' && e.state === 'ready' ? 'Evidence' : 'Details'}</Link>}</div>
     </li>
@@ -75,6 +76,7 @@ export function LiveStrip({ first }: { first: FeedEvent[] }) {
 const TABS = [
   ['all', 'Everything', undefined],
   ['change', 'New code', ['change']],
+  ['settings', 'Settings', ['settings']],
   ['key', 'Keys', ['key', 'frozen']],
   ['upload', 'Early warnings', ['upload']],
   ['mine', 'My apps', undefined],

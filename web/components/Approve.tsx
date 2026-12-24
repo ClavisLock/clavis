@@ -6,16 +6,17 @@ import { day, length } from '@/lib/format'
 
 const HOUR = 3600
 export const EXACT: LockRule = { code: 'exact', key: false }
-export function ruleText(a: { rule: LockRule; expiresAt?: number }): string {
+export function ruleText(a: { rule: LockRule; expiresAt?: number; settings?: unknown }): string {
   const code = a.rule.code === 'exact' ? 'Only this version' : a.rule.code === 'wait' ? `New versions after ${length(a.rule.waitSeconds ?? 0)}` : 'Any version'
-  return `${code}${a.rule.key ? ', same key holder' : ''}${a.expiresAt ? `, until ${day(a.expiresAt)}` : ''}`
+  return `${code}${a.rule.key ? ', same key holder' : ''}${a.settings ? ', same settings' : ''}${a.expiresAt ? `, until ${day(a.expiresAt)}` : ''}`
 }
 
 /** The rules of one approval, in a window. */
-export function Rules({ name, start, action, onDone, onClose }: { name: string; start: { rule: LockRule; expiresAt?: number }; action: string; onDone: (rule: LockRule, expiresAt?: number) => Promise<void> | void; onClose: () => void }) {
+export function Rules({ name, start, action, onDone, onClose }: { name: string; start: { rule: LockRule; expiresAt?: number; settings?: unknown }; action: string; onDone: (rule: LockRule, expiresAt: number | undefined, settings: boolean) => Promise<void> | void; onClose: () => void }) {
   const [code, setCode] = useState(start.rule.code)
   const [wait, setWait] = useState(start.rule.waitSeconds ?? 24 * HOUR)
   const [key, setKey] = useState(start.rule.key)
+  const [settings, setSettings] = useState(!!start.settings)
   const [end, setEnd] = useState<number>(start.expiresAt ? -1 : 0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -26,7 +27,7 @@ export function Rules({ name, start, action, onDone, onClose }: { name: string; 
     setError('')
     try {
       const rule: LockRule = { code, key: code === 'any' ? true : key, ...(code === 'wait' ? { waitSeconds: wait } : {}) }
-      await onDone(rule, end === -1 ? start.expiresAt : end ? Math.floor(Date.now() / 1000) + end * 86_400 : undefined)
+      await onDone(rule, end === -1 ? start.expiresAt : end ? Math.floor(Date.now() / 1000) + end * 86_400 : undefined, settings)
       onClose()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'That did not work.')
@@ -49,6 +50,10 @@ export function Rules({ name, start, action, onDone, onClose }: { name: string; 
           <label><input type="checkbox" checked={code === 'any' || key} disabled={code === 'any'} onChange={e => setKey(e.target.checked)} /><span><b>Stop when the key moves</b><small>Also stops when a new wallet or team can change the app.</small></span></label>
         </fieldset>
         <fieldset>
+          <legend className="label">Fees, limits, admin keys, price feeds</legend>
+          <label><input type="checkbox" checked={settings} onChange={e => setSettings(e.target.checked)} /><span><b>Stop when its settings change</b><small>Works for apps whose settings can be read. A team can move them without new code.</small></span></label>
+        </fieldset>
+        <fieldset>
           <legend className="label">How long the approval lasts</legend>
           <div className="opts">
             {end === -1 && <button type="button" aria-pressed>Until {day(start.expiresAt!)}</button>}
@@ -63,11 +68,11 @@ export function Rules({ name, start, action, onDone, onClose }: { name: string; 
 }
 
 /** Approve with one click, or open the rules first. */
-export function ApproveButtons({ program, name, slot, again, small, onError }: { program: string; name: string | null; slot: number | null; again?: Approval; small?: boolean; onError?: (text: string) => void }) {
+export function ApproveButtons({ program, name, slot, again, onlySettings, small, onError }: { onlySettings?: boolean; program: string; name: string | null; slot: number | null; again?: Approval; small?: boolean; onError?: (text: string) => void }) {
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false)
   const [error, setError] = useState('')
-  const start = again ? { rule: again.rule, ...(again.expiresAt && again.expiresAt * 1000 > Date.now() ? { expiresAt: again.expiresAt } : {}) } : { rule: EXACT }
+  const start = again ? { rule: again.rule, settings: again.settings, ...(again.expiresAt && again.expiresAt * 1000 > Date.now() ? { expiresAt: again.expiresAt } : {}) } : { rule: EXACT, settings: true }
   const fail = (e: unknown) => {
     const text = e instanceof Error ? e.message : 'That did not work.'
     setError(text)
@@ -76,15 +81,15 @@ export function ApproveButtons({ program, name, slot, again, small, onError }: {
   const one = async () => {
     setBusy(true)
     setError('')
-    await approveApp(program, { slot }, { name, ...start }).catch(fail)
+    await approveApp(program, { slot }, { name, rule: start.rule, ...('expiresAt' in start && start.expiresAt ? { expiresAt: start.expiresAt } : {}) }).catch(fail)
     setBusy(false)
   }
   return (
     <span className="apv">
-      <button className={`btn btn-ink${small ? ' sm' : ''}`} disabled={busy} onClick={() => void one()}>{busy ? 'Reading the code' : again ? 'Approve new version' : 'Approve'}</button>
+      <button className={`btn btn-ink${small ? ' sm' : ''}`} disabled={busy} onClick={() => void one()}>{busy ? 'Reading the code' : again ? (onlySettings ? 'Approve new settings' : 'Approve new version') : 'Approve'}</button>
       <button className={`btn btn-line${small ? ' sm' : ''}`} disabled={busy} onClick={() => setOpen(true)}>Rules</button>
       {error && <small className="err" role="alert">{error}</small>}
-      {open && <Rules name={name ?? program} start={start} action={again ? 'Approve new version' : 'Approve'} onClose={() => setOpen(false)} onDone={async (rule, expiresAt) => void (await approveApp(program, { slot }, { name, rule, ...(expiresAt ? { expiresAt } : {}) }))} />}
+      {open && <Rules name={name ?? program} start={start} action={again ? 'Approve new version' : 'Approve'} onClose={() => setOpen(false)} onDone={async (rule, expiresAt, settings) => void (await approveApp(program, { slot }, { name, rule, ...(settings ? {} : { settings }), ...(expiresAt ? { expiresAt } : {}) }))} />}
     </span>
   )
 }
@@ -93,7 +98,7 @@ export function RuleButton({ approval }: { approval: Approval }) {
   return (
     <>
       <button className="rule" onClick={() => setOpen(true)} title="Change the rules">{ruleText(approval)}</button>
-      {open && <Rules name={approval.name ?? approval.program} start={approval} action="Save" onClose={() => setOpen(false)} onDone={(rule, end) => changeRule(approval.program, rule, end)} />}
+      {open && <Rules name={approval.name ?? approval.program} start={approval} action="Save" onClose={() => setOpen(false)} onDone={(rule, end, settings) => changeRule(approval.program, rule, end, settings)} />}
     </>
   )
 }

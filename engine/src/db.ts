@@ -396,6 +396,40 @@ create table if not exists rule_changes (
   after text not null,
   people integer not null default 0
 );
+
+-- settings of apps: the kinds of account that hold them, those accounts, and every change that was seen
+create table if not exists settings_types (
+  program text primary key,
+  body text not null,
+  read_at integer not null,
+  slot integer not null
+);
+create table if not exists settings_accounts (
+  address text primary key,
+  program text not null,
+  type text not null,
+  data blob not null,
+  slot integer not null,
+  first_seen integer not null,
+  read_at integer not null,
+  gone integer not null default 0
+);
+create index if not exists settings_accounts_program on settings_accounts(program);
+create table if not exists settings_changes (
+  event integer primary key,
+  body text not null
+);
+create table if not exists settings_moves (
+  program text not null,
+  field text not null,
+  time integer not null
+);
+create index if not exists settings_moves_field on settings_moves(program, field);
+create table if not exists settings_moving (
+  program text not null,
+  field text not null,
+  primary key (program, field)
+);
 `
 
 export function openDb(path: string): Db {

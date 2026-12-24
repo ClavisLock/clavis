@@ -17,6 +17,7 @@ from typing import Any, Callable, Iterator, Mapping, Optional, Protocol, Union
 from ._bytes import UPGRADEABLE_LOADER, b58encode, is_address, program_data_address
 from .approvals import STATUS_TEXT, Approval, AppState, MemoryStore, Rule, Status, clean_text, compare_approval, parse_approval, approval_json
 from .lock import AppLock, LockError, lock_for, lock_transaction
+from .settings import ApprovedSettings, SettingChange, SettingsAccount, compare_settings, parse_settings_type, read_spans
 from .transaction import parse_transaction
 
 API_ADDRESS = "https://api.clavislock.app"
@@ -111,6 +112,8 @@ class Checked:
     approval: Approval
     state: AppState
     status: Status
+    #: settings that are not the approved ones, with the value before and after
+    changes: tuple[SettingChange, ...] = ()
 
     @property
     def message(self) -> str:
@@ -122,6 +125,8 @@ class Locked:
     transaction: bytes
     locked: list[str]
     not_locked: list[str]
+    #: settings accounts the transaction checks
+    settings: list[str] = field(default_factory=list)
 
 
 class Clavis:
@@ -155,15 +160,49 @@ class Clavis:
     def approvals(self) -> list[Approval]:
         return [parse_approval(approval_json(a)) for a in self.store.read()]
 
-    def approve(self, program: str, rule: Rule = Rule(), expires_at: Optional[int] = None, name: Optional[str] = None, seen: Optional[AppCode] = None) -> Approval:
-        """Approves an app as it is now. Call this only after a person has said yes, and pass what they were shown as `seen`."""
+    def approve(self, program: str, rule: Rule = Rule(), expires_at: Optional[int] = None, name: Optional[str] = None, seen: Optional[AppCode] = None, settings: Union[bool, ApprovedSettings, None] = None) -> Approval:
+        """Approves an app as it is now. Call this only after a person has said yes, and pass what they were shown as `seen`.
+        With `settings=True` its fees, limits, admin keys and price feeds are approved too, where they can be read. Left out, an app whose
+        settings were approved before keeps that."""
         app = self.look(program)
         if seen and (seen.slot, seen.code_hash) != (app.slot, app.code_hash):
             raise ValueError("The app changed after it was shown. Look at it again before you approve it.")
-        a = Approval(program, app.slot, app.code_hash, app.authority, rule, int(time.time()), expires_at, clean_text(name, 60) if name else None)
+        if settings is None:
+            settings = any(a.program == program and a.settings for a in self.approvals())
+        values = self.settings(program) if settings is True else settings or None
+        a = Approval(program, app.slot, app.code_hash, app.authority, rule, int(time.time()), expires_at, clean_text(name, 60) if name else None, values)
         parse_approval(approval_json(a))
         self.store.write([x for x in self.approvals() if x.program != program] + [a])
         return a
+
+    def settings(self, program: str) -> Optional[ApprovedSettings]:
+        """The settings of an app as they are now. The engine says where they are, the values come from your node. None: it has none that can be read."""
+        for _ in range(9):
+            m = self.api.settings(program)
+            if m["state"] != "reading":
+                break
+            time.sleep(2.5)
+        else:
+            raise ApiError("The settings of this app are still being read. Try again in a minute.")
+        if m["state"] != "ready":
+            return None
+        types = [parse_settings_type(t) for t in m["types"]]
+        listed = [a for a in m["accounts"] if is_address(a["address"]) and 0 <= a["type"] < len(types)][:64]
+        found = []
+        for a, raw in zip(listed, self.node.accounts([a["address"] for a in listed])):
+            data = read_spans(types[a["type"]], base64.b64decode(raw["data"][0])) if raw and raw["owner"] == program else None
+            if data is not None:
+                found.append(SettingsAccount(a["address"], a["type"], data))
+        return ApprovedSettings(tuple(types), tuple(found)) if found else None
+
+    def _settings(self, apps: list[Approval], only: Optional[set[str]] = None) -> dict[str, tuple[SettingChange, ...]]:
+        wanted = [(a, s) for a in apps if a.settings for s in a.settings.accounts if only is None or s.address in only]
+        out: dict[str, tuple[SettingChange, ...]] = {}
+        for (a, s), raw in zip(wanted, self.node.accounts([s.address for _, s in wanted]) if wanted else []):
+            t = a.settings.types[s.type]  # type: ignore[union-attr]
+            now = read_spans(t, base64.b64decode(raw["data"][0])) if raw and raw["owner"] == a.program else None
+            out[a.program] = out.get(a.program, ()) + tuple(compare_settings(t, s.address, s.data, now))
+        return out
 
     def remove(self, program: str) -> bool:
         old = self.approvals()
@@ -195,7 +234,8 @@ class Clavis:
         if not apps:
             return []
         states, slot, ms = self.states([a.program for a in apps]), self.node.call("getSlot", [{"commitment": "confirmed"}]), self._slot_ms(apps)
-        return [Checked(a, states[a.program], compare_approval(a, states[a.program], slot, slot_ms=ms)) for a in apps]
+        changes = self._settings(apps)
+        return [Checked(a, states[a.program], compare_approval(a, states[a.program], slot, slot_ms=ms, settings_differ=bool(changes.get(a.program))), changes.get(a.program, ())) for a in apps]
 
     def lock(self, transaction: bytes, allow_unknown: bool = False) -> Locked:
         """
@@ -221,19 +261,22 @@ class Clavis:
                     listed.append(tables[t.table][i])
         listed = list(dict.fromkeys(listed))
         mine = {a.program: a for a in self.approvals() if a.program in listed}
-        kinds = self.node.accounts(listed, 0)
+        kinds = self.node.accounts(listed, 8)
+        changes = self._settings(list(mine.values()), set(listed))
+        # a settings account of the same kind that was never approved, such as a new fee tier
+        fresh = {p for p, a in mine.items() if a.settings for name, k in zip(listed, kinds) if k and k["owner"] == p and name not in {s.address for s in a.settings.accounts} and base64.b64decode(k["data"][0]).hex() in {t.tag for t in a.settings.types}}
         apps = [p for p, a in zip(listed, kinds) if p in mine or (a and a["executable"] and a["owner"] not in _OLD_LOADERS)]
         states = self.states(apps)
         unknown = [p for p in apps if p not in mine and not (states[p].slot and states[p].authority is None)]
         ms = self._slot_ms(list(mine.values()))
         slot = self.node.call("getSlot", [{"commitment": "confirmed"}])
-        bad = {p: s for p, a in mine.items() if (s := compare_approval(a, states[p], slot, slot_ms=ms)) not in ("same", "accepted")}
+        bad = {p: s for p, a in mine.items() if (s := compare_approval(a, states[p], slot, slot_ms=ms, settings_differ=bool(changes.get(p)) or p in fresh)) not in ("same", "accepted")}
         if bad:
             raise LockError("changed", " ".join(f"{mine[p].name or p}: {STATUS_TEXT[s]}" for p, s in bad.items()), apps=bad)
         if unknown and not allow_unknown:
             raise LockError("not-approved", f"Not approved: {', '.join(unknown)}.", apps=unknown)
         locks: list[AppLock] = [lock_for(a, states[p], ms) for p, a in mine.items()]
-        return Locked(lock_transaction(raw, locks, tables), list(mine), unknown)
+        return Locked(lock_transaction(raw, locks, tables), list(mine), unknown, [s for k in locks for s, _ in k.settings if s in listed])
 
 
 class Api:
@@ -262,6 +305,10 @@ class Api:
 
     def app(self, program: str) -> dict:
         return self.get(f"/v1/apps/{urllib.parse.quote(program)}")
+
+    def settings(self, program: str) -> dict:
+        """Where the settings of an app are, and what the engine read there last."""
+        return self.get(f"/v1/apps/{urllib.parse.quote(program)}/settings")
 
     def search(self, text: str) -> list[dict]:
         return self.get("/v1/search", q=text)["apps"]

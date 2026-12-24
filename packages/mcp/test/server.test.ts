@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { Clavis, fromBase64, serializeTransaction, toBase64 } from 'clavis-sdk'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { APP, SECOND, type Stack, startStack } from '../../../engine/test/stack.ts'
+import { callWith, publish, setSettings } from '../../../engine/test/settings-app.ts'
 import { callApps } from '../../../engine/test/world.ts'
 import { createServer } from '../src/server.js'
 
@@ -70,6 +71,28 @@ describe('an agent with Clavis', () => {
     expect(feed.text).toMatch(/^#\d+ /m)
     expect((await call('read_change', { id: Number(/#(\d+)/.exec(feed.text)![1]) })).text).toContain('Evidence:')
     expect((await call('recent_changes', { apps: [SECOND], since: 1 })).text).toContain('Nothing new.')
+  })
+  test('settings are shown, approved with the user, and stop a transaction', async () => {
+    const { call, asked } = await connect({ answer: 'yes' })
+    await stack.engine.settings.learn(APP)
+    expect(await call('approve_app', { ...(await seen()), settings: true })).toMatchObject({ error: true, text: expect.stringContaining('cannot be read') })
+    publish(stack.world, APP)
+    setSettings(stack.world, APP)
+    await stack.engine.settings.learn(APP)
+    expect((await call('check_app', { app: APP })).text).toContain('Config, trade fee: 0.3%')
+    expect((await call('approve_app', { ...(await seen()), settings: true })).text).toContain('Approved')
+    expect(asked.at(-1)).toContain('with the settings it has now')
+    const transaction = toBase64(serializeTransaction(callWith(APP)))
+    const bytes = fromBase64((await call('lock_transaction', { transaction })).text.split('\n').at(-1)!)
+    expect(stack.world.run(bytes).ok).toBe(true)
+    setSettings(stack.world, APP, { fee: 500 })
+    await stack.engine.settings.round()
+    expect(stack.world.run(bytes).ok).toBe(false)
+    expect(await call('lock_transaction', { transaction })).toMatchObject({ error: true, text: expect.stringContaining('trade fee was 0.3%, now 5%') })
+    expect((await call('recent_changes', { kinds: ['settings'], apps: [APP] })).text).toContain('The trade fee went from 0.3% to 5%')
+    // no room for the settings: refused, never half locked without a word
+    setSettings(stack.world, APP, { fee: 30 })
+    expect(await call('lock_transaction', { transaction: toBase64(serializeTransaction(callWith(APP, undefined, { text: 'x'.repeat(895) }))) })).toMatchObject({ error: true, text: expect.stringContaining('Not locked') })
   })
   test('nothing is approved without the user', async () => {
     const no = await connect({ answer: 'no' })

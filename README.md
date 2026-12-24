@@ -54,7 +54,7 @@ This is the whole lock, here for Jupiter at slot 484256245. The check is carried
 [Lighthouse](https://github.com/Jac0xb/lighthouse), a public Solana program made by others for checks like this one. It
 has no upgrade key. Clavis has no program of its own on Solana, so there is none that could be changed.
 
-Four rules, all checked on chain and all part of what you sign:
+Five rules, all checked on chain and all part of what you sign:
 
 | Rule | A transaction goes through when |
 |:--|:--|
@@ -62,6 +62,7 @@ Four rules, all checked on chain and all part of what you sign:
 | **Wait** | newer code has been live for as long as you say, such as 24 hours. Others go first |
 | **Same key** | the upgrade key is still with the holder you approved |
 | **Time limit** | your approval has not run out |
+| **Same settings** | its fees, limits, admin keys and price feeds are the ones you approved. [Settings lock](docs/guide/settings.md) |
 
 <details>
 <summary><b>What happens to a transaction, step by step</b></summary>
@@ -201,6 +202,7 @@ What each level does, and how a test works, is in the [guide](docs/guide/levels.
 |:--|:--|
 | Code is swapped after you approved | the slot is another one, the transaction fails |
 | Code is swapped after you signed | the check runs when the transaction runs, it fails |
+| A fee, an admin key or a price feed is changed without new code | the approved settings are compared in the transaction, it fails |
 | New code goes in, does its work, and the old code comes back | every deploy has a new slot, your old approval does not match |
 | The changed part moves into a second app | every app the transaction can reach is listed, unapproved ones are shown before you sign |
 | Our own server lies about an app | the lock compares with your own approval, never with what the server says |
@@ -213,7 +215,8 @@ The complete list, with the limits marked, is the [attack plan](docs/specs/attac
 ## What it does not do
 
 - It cannot lock a transaction that the app has signed before your wallet sees it. The extension says so.
-- It does not see settings, prices or pools. Those can change without a code change.
+- It does not see prices or pools. Settings are locked only for apps whose team put an interface file on Solana, and only those of the
+  whole app, not of a single pool.
 - It does not say whether an app is good. It says whether it is still the one you approved, and what is different if not.
 - It never holds money, and it never asks for a key.
 

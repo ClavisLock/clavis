@@ -9,7 +9,7 @@ import { ApiError } from './http.ts'
 import { checkTarget, outsidePost, type Post, publicAddresses, TargetError } from './outside.ts'
 
 /** Kinds somebody can be told about. `ready` comes after a change was compared and explained. */
-export const ALERT_KINDS = ['change', 'ready', 'key', 'frozen', 'closed', 'upload'] as const
+export const ALERT_KINDS = ['change', 'ready', 'key', 'frozen', 'closed', 'upload', 'settings'] as const
 export type AlertKind = (typeof ALERT_KINDS)[number]
 const MAX_APPS = 500
 /** Waits between tries, in seconds. */
@@ -87,7 +87,7 @@ export class Alerts {
     if (!programs.length) throw new ApiError(400, 'no-apps', 'Choose at least one app.')
     if (programs.length > MAX_APPS) throw new ApiError(400, 'too-many-apps', `One subscription can watch ${MAX_APPS} apps. Make a second one for more.`)
     if (!programs.every(isAddress)) throw new ApiError(400, 'bad-app', 'One of the apps is not a Solana address.')
-    const kinds = Array.isArray(input.kinds) && input.kinds.length ? ([...new Set(input.kinds)] as AlertKind[]) : ['change', 'key', 'frozen', 'closed', 'upload']
+    const kinds = Array.isArray(input.kinds) && input.kinds.length ? ([...new Set(input.kinds)] as AlertKind[]) : ['change', 'key', 'frozen', 'closed', 'upload', 'settings']
     if (!kinds.every(k => ALERT_KINDS.includes(k as AlertKind))) throw new ApiError(400, 'bad-kind', `Kinds are ${ALERT_KINDS.join(', ')}.`)
     return { programs, kinds: kinds as AlertKind[] }
   }
@@ -354,7 +354,8 @@ export function pushText(e: FeedEvent, kind: AlertKind): { title: string; body: 
     frozen: [`${name} can no longer change`, 'Its upgrade key was removed.'],
     closed: [`${name} was closed`, 'Its code was removed from Solana.'],
     upload: [`New code for ${name} is uploaded`, 'It is not live yet. Only the holder of the upgrade key can switch it on.'],
+    settings: [`${name} changed its settings`, `${e.headline}.`],
   }
   const [title, body] = text[kind]
-  return { title, body, path: kind === 'change' || kind === 'ready' ? `/changes/${e.id}` : `/apps/${e.app.program}`, tag: `${e.app.program}:${e.id}` }
+  return { title, body, path: kind === 'change' || kind === 'ready' || kind === 'settings' ? `/changes/${e.id}` : `/apps/${e.app.program}`, tag: `${e.app.program}:${e.id}` }
 }

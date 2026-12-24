@@ -1,5 +1,5 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { type AppDetail, type ChangeDetail, Clavis, describeStatus, type FeedEvent, fromBase64, isAddress, toBase64, type VersionDifference } from 'clavis-sdk'
+import { settingLabel, settingText, type AppDetail, type ChangeDetail, Clavis, describeStatus, type FeedEvent, fromBase64, isAddress, toBase64, type VersionDifference } from 'clavis-sdk'
 import { z } from 'zod'
 
 export interface ServerOptions {
@@ -52,7 +52,7 @@ export function createServer({ clavis, file = 'clavis.lock', approving = 'ask' }
   })
 
   tool('check_app', 'Check an app', 'Says what code a Solana app runs right now, who can change it, when it last changed, and whether the user approved this version.', { app: address }, async a => {
-    const [code, more, list] = await Promise.all([clavis.look(a.app), clavis.api.app(a.app).catch(() => null as AppDetail | null), clavis.check()])
+    const [code, more, list, settings] = await Promise.all([clavis.look(a.app), clavis.api.app(a.app).catch(() => null as AppDetail | null), clavis.check(), clavis.api.settings(a.app).catch(() => null)])
     const mine = list.find(c => c.approval.program === a.app)
     return text(
       STRANGERS,
@@ -63,6 +63,7 @@ export function createServer({ clavis, file = 'clavis.lock', approving = 'ask' }
       `Can change it: ${more?.key?.text ?? code.authority ?? 'Nobody. The code cannot be changed any more.'}`,
       more?.openUploads ? `Uploads open on the key of this app: ${more.openUploads}. New code can go live at any moment.` : null,
       more?.team ? `Changes on record: ${more.team.changes} since ${day(more.team.since)}` : null,
+      ...(settings?.state === 'ready' ? ['Settings the team can change without new code:', ...settings.accounts.slice(0, 6).flatMap(s => settings.types[s.type]!.fields.slice(0, 16).map((f, i) => `  ${settings.types[s.type]!.name}, ${settingLabel(f.name)}: ${settingText(f, s.values[i] ?? null)}`))] : []),
       `Approved by the user: ${mine ? describeStatus(mine.status) : 'no'}`,
     )
   })
@@ -87,7 +88,7 @@ export function createServer({ clavis, file = 'clavis.lock', approving = 'ask' }
   tool('recent_changes', 'Follow the feed', 'The newest code changes, key changes and early uploads on Solana. Use `since` to ask only for what is new since the last call.', {
     apps: z.array(address).max(100).optional().describe('Only these apps. Leave out for all.'),
     approved_only: z.boolean().optional().describe('Only apps the user approved'),
-    kinds: z.array(z.enum(['change', 'new', 'key', 'frozen', 'closed', 'upload'])).optional(),
+    kinds: z.array(z.enum(['change', 'new', 'key', 'frozen', 'closed', 'upload', 'settings'])).optional(),
     since: z.number().int().optional().describe('Unix seconds'),
     limit: z.number().int().min(1).max(50).optional(),
   }, async a => {
@@ -122,23 +123,25 @@ export function createServer({ clavis, file = 'clavis.lock', approving = 'ask' }
     {
       title: 'Approve an app',
       description: 'Records that the user approves the code an app runs right now. The user is asked directly. Show the user what check_app or what_changed says first, and call this only when the user wants to approve.',
-      inputSchema: { app: address, deploy_slot: z.number().int().positive().describe('The deploy slot the user was shown'), code_hash: z.string().regex(/^[0-9a-f]{64}$/).describe('The code hash the user was shown') },
+      inputSchema: { app: address, deploy_slot: z.number().int().positive().describe('The deploy slot the user was shown'), code_hash: z.string().regex(/^[0-9a-f]{64}$/).describe('The code hash the user was shown'), settings: z.boolean().optional().describe('Also approve its fees, limits, admin keys and price feeds as they are now') },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
     async a => {
       try {
         const code = await clavis.look(a.app)
         if (code.slot !== a.deploy_slot || code.codeHash !== a.code_hash) return refuse('The app is not the version that was shown. Run check_app again and show the user the new answer.')
+        const settings = a.settings ? await clavis.settings(a.app) : undefined
+        if (a.settings && !settings) return refuse('The settings of this app cannot be read, so they cannot be approved. Ask the user whether to approve only the code.')
         const label = await clavis.api.apps([a.app]).then(l => l[0]?.name ?? null, () => null)
         if (approving === 'ask') {
           if (!server.server.getClientCapabilities()?.elicitation) return refuse(`This client cannot ask the user a question, so nothing was approved. The user can approve it with this command:\nclavis approve ${a.app}`)
           const answer = await server.server.elicitInput({
-            message: `Approve ${name({ name: label, program: a.app })} as it is now?\nDeploy slot ${code.slot}\nCode ${code.codeHash}\nTransactions with it will run only on this code.`,
+            message: `Approve ${name({ name: label, program: a.app })} as it is now?\nDeploy slot ${code.slot}\nCode ${code.codeHash}\nTransactions with it will run only on this code${settings ? ' and with the settings it has now' : ''}.`,
             requestedSchema: { type: 'object', properties: { approve: { type: 'boolean', title: 'Approve this version', default: false } }, required: ['approve'] },
           })
           if (answer.action !== 'accept' || answer.content?.approve !== true) return text('The user did not approve it. Nothing was changed.')
         }
-        const done = await clavis.approve(a.app, { ...(label ? { name: label } : {}), seen: { slot: a.deploy_slot, codeHash: a.code_hash } })
+        const done = await clavis.approve(a.app, { ...(label ? { name: label } : {}), seen: { slot: a.deploy_slot, codeHash: a.code_hash }, ...(settings ? { settings } : {}) })
         return text(`Approved ${name({ name: label, program: a.app })} at slot ${done.slot}. Written to ${file}.`)
       } catch (e) {
         return refuse(e instanceof Error ? e.message : 'That did not work.')

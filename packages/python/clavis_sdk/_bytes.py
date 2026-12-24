@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import struct
+import unicodedata
 from functools import lru_cache
 
 _ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
@@ -129,3 +131,11 @@ def short_length(n: int) -> bytes:
         out.append(b | 128 if n else b)
         if not n:
             return bytes(out)
+
+
+_HIDDEN = re.compile("[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]")
+
+
+def clean_text(text: str, most: int) -> str:
+    """Text from chain or people without control, direction or invisible characters."""
+    return re.sub(r"\s+", " ", _HIDDEN.sub(" ", unicodedata.normalize("NFC", text))).strip()[:most]

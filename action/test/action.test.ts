@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { Clavis, makeApproval, writeLockFile } from 'clavis-sdk'
 import { fileStore } from 'clavis-sdk/node'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { publish, setSettings } from '../../engine/test/settings-app.ts'
 import { APP, SECOND, type Stack, startStack } from '../../engine/test/stack.ts'
 import { check, plain } from '../src/check.js'
 
@@ -55,6 +56,25 @@ describe('the GitHub check', () => {
     expect(bad.log).toMatch(/^::error file=clavis\.lock,line=\d+,title=Memo is not what you approved::The code changed/m)
     expect(bad.output).toContain(`changed-apps=${APP}`)
     expect((await action({ 'INPUT_ON-CHANGE': 'warn' })).code).toBe(0)
+  })
+  test('a changed setting fails too, and a list that covers less is named', async () => {
+    publish(stack.world, SECOND)
+    setSettings(stack.world, SECOND)
+    await stack.engine.settings.learn(SECOND)
+    const a = await new Clavis({ node: stack.node, api: stack.api }).approve(SECOND, { settings: true })
+    const run = (now: string, before: string | null = null) => check({ file: 'clavis.lock', now, before, node: [stack.node], api: stack.api, onChange: 'fail' })
+    const now = writeLockFile({ apps: [a] })
+    const good = await run(now)
+    expect(good).toMatchObject({ ok: true })
+    expect(good.summary).toContain('settings: 6 values in 1 account')
+    const { settings: _, ...less } = a
+    const part = { ...a, settings: { ...a.settings!, types: [{ ...a.settings!.types[0]!, fields: a.settings!.types[0]!.fields.slice(0, 1) }] } }
+    expect((await run(writeLockFile({ apps: [less] }), now)).summary).toContain('6 values in 1 account become none')
+    expect((await run(writeLockFile({ apps: [part] }), now)).summary).toContain('6 values in 1 account become 1 value in 1 account')
+    setSettings(stack.world, SECOND, { fee: 500 })
+    const bad = await run(now)
+    expect(bad).toMatchObject({ failed: true, changedApps: [SECOND] })
+    expect(bad.notes[0]!.message).toContain('trade fee was 0.3%, now 5%')
   })
   test('a missing or broken file fails', async () => {
     expect((await action({ INPUT_FILE: 'other.lock' })).code).toBe(1)

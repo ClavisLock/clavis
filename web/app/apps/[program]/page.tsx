@@ -10,11 +10,12 @@ import { HolderFirst } from '@/components/HolderFirst'
 import { Links } from '@/components/Links'
 import { Refresh } from '@/components/Refresh'
 import { Ago } from '@/components/Time'
+import { SettingsOf } from '@/components/Settings'
 import { UploadRow } from '@/components/Uploads'
 import { YourLock } from '@/components/YourLock'
 import { API, SITE } from '@/lib/config'
 import { bytes, length, number, plural, short } from '@/lib/format'
-import { app } from '@/lib/server'
+import { app, settings } from '@/lib/server'
 
 type Props = { params: Promise<{ program: string }> }
 const load = async (p: Props['params']) => {
@@ -27,7 +28,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const name = r.ok ? nameOf(r.value) : short(program)
   return { title: name, description: `Who can change the code of ${name} on Solana, when it last changed, and what changed.` }
 }
-const READING: Record<string, string> = { save: 'the code', history: 'the history of its deploys', rebuild: 'an older version', compare: 'the difference between two versions', holder: 'who holds the key', replay: 'transactions on both versions', explain: 'the explanation', upload: 'an open upload' }
+const READING: Record<string, string> = { save: 'the code', history: 'the history of its deploys', rebuild: 'an older version', compare: 'the difference between two versions', holder: 'who holds the key', replay: 'transactions on both versions', settings: 'its settings', explain: 'the explanation', upload: 'an open upload' }
 const https = (u: string | null) => (u && /^https:\/\//.test(u) ? u : null)
 
 export default async function Page({ params }: Props) {
@@ -40,6 +41,7 @@ export default async function Page({ params }: Props) {
       </>
     )
   const a = r.value
+  const set = a.closed ? null : await settings(program)
   const name = nameOf(a)
   const link = https(a.link)
   const working = a.working.map(w => READING[w]).filter(Boolean)
@@ -96,8 +98,18 @@ export default async function Page({ params }: Props) {
         </div>
       </section>
 
+      {set?.state === 'ready' && (
+        <section className="band paper tight" id="settings">
+          <div className="wrap">
+            <h2 className="h2s">Its settings</h2>
+            <p className="lead">What the team can change without new code. Approve {name} and your lock covers these too.</p>
+            <Boundary><SettingsOf settings={set} /></Boundary>
+          </div>
+        </section>
+      )}
+
       {(uses.length > 0 || a.usedBy.length > 0) && (
-        <section className="band paper tight" id="links">
+        <section className={`band tight${set?.state === 'ready' ? '' : ' paper'}`} id="links">
           <div className="wrap">
             <h2 className="h2s">Built on each other</h2>
             <p className="lead">When one of these changes, the apps that call it run other code too.</p>

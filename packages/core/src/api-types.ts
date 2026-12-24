@@ -1,9 +1,10 @@
 import type { HolderLevel } from './levels.js'
+import type { SettingChange, SettingsType } from './settings.js'
 
 /** What the Clavis read API answers. Shared by the engine, the SDK, the command line and the site. */
 
 export type ChangeLevel = 'same' | 'control' | 'interface' | 'behaviour' | 'logic' | 'rebuild' | 'unknown'
-export type FeedKind = 'change' | 'new' | 'key' | 'frozen' | 'closed' | 'upload'
+export type FeedKind = 'change' | 'new' | 'key' | 'frozen' | 'closed' | 'upload' | 'settings'
 
 export type KeyHolder =
   | { kind: 'nobody'; text: string }
@@ -41,6 +42,18 @@ export interface FeedEvent {
   /** Unix seconds when the new code was first uploaded, and when it was handed to the app's key. */
   uploadedAt: number | null
   handedAt: number | null
+  /** For kind `settings`: every setting that is different, with its value before and after. */
+  settings?: SettingChange[]
+}
+
+/** The settings of an app, as the engine read them last. An approval reads the values again from a Solana node. */
+export interface AppSettings {
+  /** `reading`: ask again in a few seconds. `none`: the team put no interface file on chain, or it names no settings. */
+  state: 'ready' | 'reading' | 'none'
+  types: SettingsType[]
+  accounts: { address: string; type: number; values: string[]; readAt: number }[]
+  /** Unix seconds of the first look, so it is clear since when changes are known. */
+  since: number | null
 }
 
 export interface EvidenceItem {
@@ -203,6 +216,8 @@ export interface EngineStatus {
   /** Apps whose code went live in this time, updates and first deploys together. Read from the list of all apps. */
   freshCode: { day: number; week: number }
   compared: number
+  /** Apps whose settings are read, the accounts they are in, and the changes that were seen. */
+  settings?: { apps: number; accounts: number; changes: number }
   openUploads: number
   versions: { count: number; files: number; bytes: number; stored: number }
   blocksRead: number

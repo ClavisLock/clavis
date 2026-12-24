@@ -12,6 +12,7 @@ import { seedNames } from './names.ts'
 import { Pipeline } from './pipeline.ts'
 import { Lab } from './program/lab.ts'
 import { readAllRecords } from './sources.ts'
+import { SettingsWatch } from './settings/index.ts'
 import { CodeStore } from './store.ts'
 import { Keeper } from './token/keeper.ts'
 import { sampleBlock } from './usage.ts'
@@ -27,6 +28,7 @@ export interface Engine {
   pipeline: Pipeline
   watcher: Watcher
   explainer: Explainer
+  settings: SettingsWatch
   levels: Levels
   listeners: Set<(e: EventRow, stage: 'seen' | 'ready') => void>
   stop(): void
@@ -58,8 +60,9 @@ export function createEngine(config: Config, options: { node?: SolanaNode; model
     tell(e, 'seen')
   })
   const keeper = config.tokenMint ? new Keeper(db, node, { mint: config.tokenMint, key: config.keeperKey, share: config.keeperShare, least: config.keeperLeast }) : null
+  const settings = new SettingsWatch(db, node, jobs, e => tell(e, 'seen'))
   let stopped = false
-  const parts = { config, db, node, store, jobs, lab, pipeline, watcher, explainer, listeners }
+  const parts = { config, db, node, store, jobs, lab, pipeline, watcher, explainer, settings, listeners }
   const engine: Engine = {
     ...parts,
     levels: null as unknown as Levels,
@@ -99,6 +102,12 @@ export function createEngine(config: Config, options: { node?: SolanaNode; model
       watcher.answered.usage = now()
     })
     void every(60_000, () => node.look())
+    settings.start()
+    void every(120_000, async () => settings.plan(), 45_000)
+    void every(60_000, async () => {
+      await settings.round()
+      watcher.answered.settings = now()
+    }, 75_000)
     void every(120_000, async () => pipeline.planUsed(400, watcher.currentSlot() - Math.floor(86_400_000 / watcher.slotMs)), 60_000)
     void every(3600_000, async () => {
       await readAllRecords(db, node)

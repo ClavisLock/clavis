@@ -1,4 +1,4 @@
-import { type AppDetail, type AppLabel, type AppSummary, type BaseApp, type ChangeDetail, type ChangeLevel, API_ADDRESS, type EngineStatus, type FeedEvent, type FeedKind, type OpenUpload, type TeamRevision, type VersionDifference, type HolderCard, type HolderHome, type HolderTests, type KeyWatch, type KeyWatchItem, type LevelsInfo, type RadarItem, type TeamRadar, type WatchedWalletDetail, type WeeklyReport } from '@clavis/core'
+import { type AppDetail, type AppSettings, type AppLabel, type AppSummary, type BaseApp, type ChangeDetail, type ChangeLevel, API_ADDRESS, type EngineStatus, type FeedEvent, type FeedKind, type OpenUpload, type TeamRevision, type VersionDifference, type HolderCard, type HolderHome, type HolderTests, type KeyWatch, type KeyWatchItem, type LevelsInfo, type RadarItem, type TeamRadar, type WatchedWalletDetail, type WeeklyReport } from '@clavis/core'
 
 export interface FeedQuery {
   kinds?: FeedKind[]
@@ -55,6 +55,8 @@ export class ClavisApi {
 
   status = () => this.get<EngineStatus>('/v1/status')
   app = (program: string) => this.get<AppDetail>(`/v1/apps/${encodeURIComponent(program)}`)
+  /** Where the settings of an app are, and what the engine read there last. */
+  settings = (program: string) => this.get<AppSettings>(`/v1/apps/${encodeURIComponent(program)}/settings`)
   apps = async (programs: string[]) => {
     const out: AppSummary[] = []
     for (let i = 0; i < programs.length; i += 100) out.push(...(await this.get<{ apps: AppSummary[] }>(`/v1/apps?ids=${programs.slice(i, i + 100).map(encodeURIComponent).join(',')}`)).apps)

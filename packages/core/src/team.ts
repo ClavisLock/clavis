@@ -1,5 +1,6 @@
 import { ed25519 } from '@noble/curves/ed25519'
-import { type Approval, cleanText, parseApproval } from './approvals.js'
+import { type Approval, parseApproval } from './approvals.js'
+import { cleanText } from './text.js'
 import { addressBytes, fromBase64, isAddress, sha256hex } from './bytes.js'
 import { canonical } from './canonical.js'
 

@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
-import { ApprovalError, fromBase64, isAddress, LOCK_FILE, type LockRule, PUBLIC_NODES, SITE_ADDRESS, toBase64 } from '@clavis/core'
+import { ApprovalError, type ApprovedSettings, fromBase64, isAddress, LOCK_FILE, type LockRule, PUBLIC_NODES, settingLabel, settingText, settingValue, SITE_ADDRESS, toBase64 } from '@clavis/core'
 import { ApiError } from './api.js'
 import { Clavis } from './clavis.js'
 import { fileStore } from './node.js'
@@ -11,6 +11,7 @@ const HELP = `clavis, a lock for Solana apps. Only runs the code you approved.
 
   clavis find <name>          find the address of an app
   clavis look <app>           what the app runs now and who can change it
+  clavis settings <app>       its fees, limits, admin keys and price feeds right now
   clavis approve <app>        approve the app as it is now and write it to ${LOCK_FILE}
   clavis list                 the apps you approved
   clavis check                compare your approvals with Solana, for use in scripts
@@ -22,9 +23,11 @@ const HELP = `clavis, a lock for Solana apps. Only runs the code you approved.
 Options
   --wait <time>     with approve: also accept newer code once it has been live this long, such as 24h or 7d
   --key             with approve: also stop when the upgrade key moves
+  --settings        with approve: also stop when a fee, limit, admin key or price feed is another one
   --until <time>    with approve: the approval runs out after this time, such as 30d
   --name <text>     with approve: a name for your own list
   --yes             with approve: do not ask
+  --code-only       with lock: lock only the code when the settings do not fit into the transaction
   --allow-unknown   with lock: lock what is approved and leave other apps alone
   --file <path>     another lock file than ${LOCK_FILE}
   --node <address>  your own Solana node (or CLAVIS_NODE)
@@ -52,6 +55,13 @@ export function readTime(text: string): number {
 const day = (unix: number) => new Date(unix * 1000).toISOString().slice(0, 10)
 const span = (s: number) => (s % 86_400 === 0 ? `${s / 86_400} day${s === 86_400 ? '' : 's'}` : s % 3600 === 0 ? `${s / 3600} hour${s === 3600 ? '' : 's'}` : `${Math.round(s / 60)} minutes`)
 const ruleText = (r: LockRule) => [r.code === 'exact' ? 'only this version' : r.code === 'wait' ? `newer code after ${span(r.waitSeconds!)}` : 'any version', ...(r.key ? ['same upgrade key'] : [])].join(', ')
+/** Every setting on its own line. */
+const settingLines = (s: ApprovedSettings, indent = '  '): string[] =>
+  s.accounts.flatMap(a => {
+    const t = s.types[a.type]!
+    const data = fromBase64(a.data)
+    return [`${indent}${t.name} ${a.address}`, ...t.fields.map(f => `${indent}  ${settingLabel(f.name).padEnd(34)} ${settingText(f, settingValue(t, f, data))}`)]
+  })
 const label = (a: { name?: string | null; program: string }) => (a.name ? `${a.name} (${a.program})` : a.program)
 
 export async function run(argv: string[], io: Io): Promise<number> {
@@ -60,7 +70,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
   try {
     const r = parseArgs({
       args: argv, allowPositionals: true,
-      options: { wait: { type: 'string' }, key: { type: 'boolean' }, until: { type: 'string' }, name: { type: 'string' }, yes: { type: 'boolean', short: 'y' }, 'allow-unknown': { type: 'boolean' }, file: { type: 'string' }, node: { type: 'string' }, api: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
+      options: { wait: { type: 'string' }, key: { type: 'boolean' }, settings: { type: 'boolean' }, 'code-only': { type: 'boolean' }, until: { type: 'string' }, name: { type: 'string' }, yes: { type: 'boolean', short: 'y' }, 'allow-unknown': { type: 'boolean' }, file: { type: 'string' }, node: { type: 'string' }, api: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
     })
     values = r.values
     words = r.positionals
@@ -114,6 +124,13 @@ export async function run(argv: string[], io: Io): Promise<number> {
           )
         return 0
       }
+      case 'settings': {
+        const program = app()
+        const s = await clavis.settings(program)
+        if (values.json) json(s)
+        else io.out(s ? settingLines(s, '').join('\n') : 'This app has no settings that can be read. Its team put no interface file on Solana, or the file names none.')
+        return s ? 0 : 1
+      }
       case 'approve': {
         const program = app()
         const rule: LockRule = values.wait ? { code: 'wait', key: Boolean(values.key), waitSeconds: readTime(String(values.wait)) } : { code: 'exact', key: Boolean(values.key) }
@@ -122,12 +139,15 @@ export async function run(argv: string[], io: Io): Promise<number> {
         const more = await clavis.api.app(program).catch(() => null)
         const name = values.name ? String(values.name) : (more?.name ?? undefined)
         const before = (await clavis.approvals()).find(a => a.program === program)
+        const settings = values.settings || before?.settings ? await clavis.settings(program) : null
+        if (values.settings && !settings) throw new Usage('The settings of this app cannot be read, so they cannot be approved. Without --settings its code can be.')
         const question = [
           `${before && before.slot !== code.slot ? 'Approve the new version of' : 'Approve'} ${label({ name, program })}?`,
           `  Deploy slot   ${code.slot}`,
           `  Code          ${code.codeHash}`,
           `  Can change it ${more?.key?.text ?? code.authority ?? 'Nobody'}`,
           `  Rule          ${ruleText(rule)}${expiresAt ? `, until ${day(expiresAt)}` : ''}`,
+          ...(settings ? ['  Settings', ...settingLines(settings, '    ')] : []),
         ].join('\n')
         if (!values.yes) {
           if (!io.ask) throw new Usage(`${question}\nNobody is here to answer. Add --yes when you have looked at it.`)
@@ -137,15 +157,15 @@ export async function run(argv: string[], io: Io): Promise<number> {
             return 1
           }
         }
-        const a = await clavis.approve(program, { rule, ...(expiresAt ? { expiresAt } : {}), ...(name ? { name } : {}), seen: { slot: code.slot, codeHash: code.codeHash } })
+        const a = await clavis.approve(program, { rule, ...(expiresAt ? { expiresAt } : {}), ...(name ? { name } : {}), seen: { slot: code.slot, codeHash: code.codeHash }, settings })
         if (values.json) json(a)
-        else io.out(`Approved ${label(a)} at slot ${a.slot}. Written to ${store.path}.`)
+        else io.out(`Approved ${label(a)} at slot ${a.slot}${a.settings ? `, with ${a.settings.accounts.length === 1 ? 'one settings account' : `${a.settings.accounts.length} settings accounts`}` : ''}. Written to ${store.path}.`)
         return 0
       }
       case 'list': {
         const apps = await clavis.approvals()
         if (values.json) json(apps)
-        else io.out(apps.length ? apps.map(a => `${label(a)}\n  slot ${a.slot}, ${ruleText(a.rule)}${a.expiresAt ? `, until ${day(a.expiresAt)}` : ''}`).join('\n') : `No approvals in ${store.path}.`)
+        else io.out(apps.length ? apps.map(a => `${label(a)}\n  slot ${a.slot}, ${ruleText(a.rule)}${a.settings ? ', same settings' : ''}${a.expiresAt ? `, until ${day(a.expiresAt)}` : ''}`).join('\n') : `No approvals in ${store.path}.`)
         return 0
       }
       case 'check': {
@@ -188,10 +208,10 @@ export async function run(argv: string[], io: Io): Promise<number> {
         } catch {
           throw new Usage('That is neither a file nor base64.')
         }
-        const r = await clavis.lock(bytes, { unapproved: values['allow-unknown'] ? 'allow' : 'refuse' })
-        if (values.json) json(r.ok ? { ok: true, transaction: r.transaction, locked: r.locked, notLocked: r.notLocked, addedBytes: r.addedBytes } : { ok: false, code: r.code, message: r.message, apps: r.code === 'not-approved' ? r.apps : r.code === 'changed' ? r.apps.map(a => ({ program: a.program, ...a.status })) : [] })
+        const r = await clavis.lock(bytes, { unapproved: values['allow-unknown'] ? 'allow' : 'refuse', settings: values['code-only'] ? 'code-only' : 'refuse' })
+        if (values.json) json(r.ok ? { ok: true, transaction: r.transaction, locked: r.locked, settings: r.settings, notLocked: r.notLocked, addedBytes: r.addedBytes } : { ok: false, code: r.code, message: r.message, apps: r.code === 'not-approved' ? r.apps : r.code === 'changed' ? r.apps.map(a => ({ program: a.program, ...a.status })) : [] })
         else if (r.ok) {
-          io.err(`Locked ${r.locked.length} ${r.locked.length === 1 ? 'app' : 'apps'}, ${r.addedBytes} bytes added.${r.notLocked.length ? ` Not approved and not locked: ${r.notLocked.join(', ')}.` : ''}`)
+          io.err(`Locked ${r.locked.length} ${r.locked.length === 1 ? 'app' : 'apps'}, ${r.addedBytes} bytes added.${r.settings.leftOut ? ' The settings did not fit and are not locked.' : r.settings.locked.length ? ` Settings are locked too.` : ''}${r.notLocked.length ? ` Not approved and not locked: ${r.notLocked.join(', ')}.` : ''}`)
           io.out(toBase64(r.transaction))
         } else io.err(`Not locked. ${r.message}${r.code === 'not-approved' ? `\n${r.apps.map(a => `  clavis look ${a}`).join('\n')}` : ''}`)
         return r.ok ? 0 : 1

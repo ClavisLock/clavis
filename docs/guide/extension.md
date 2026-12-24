@@ -9,6 +9,8 @@ The extension adds the lock to transactions before your wallet shows them. It wo
 3. If an app is not approved or has changed, a window opens. It says which app, who can change it and what changed. You can approve it, go on without the lock, or stop.
 4. If the transaction is already signed by the app, nothing can be added. The window says so, and shows whether the apps are still the ones you approved.
 
+The settings of an app are approved together with its code, where Clavis can read them. When one of them changes, the window shows the old value next to the new one. If a transaction has room for the lock on the code but not for the one on the settings, the window asks whether the code alone is enough. More about the [settings lock](/docs/settings).
+
 A warning can be hidden for one site while its apps stay the same. When one of them changes, the window comes back.
 
 In the small window of the extension you choose what it does on the site you are on. It adds the lock, only warns, or is off.

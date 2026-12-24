@@ -33,6 +33,9 @@ function aoutput(out, instance) {
     throw new Error("digestInto() expects output buffer of length at least " + min);
   }
 }
+function u32(arr) {
+  return new Uint32Array(arr.buffer, arr.byteOffset, Math.floor(arr.byteLength / 4));
+}
 function clean(...arrays) {
   for (let i = 0; i < arrays.length; i++) {
     arrays[i].fill(0);
@@ -44,6 +47,17 @@ function createView(arr) {
 function rotr(word, shift) {
   return word << 32 - shift | word >>> shift;
 }
+var isLE = /* @__PURE__ */ (() => new Uint8Array(new Uint32Array([287454020]).buffer)[0] === 68)();
+function byteSwap(word) {
+  return word << 24 & 4278190080 | word << 8 & 16711680 | word >>> 8 & 65280 | word >>> 24 & 255;
+}
+function byteSwap32(arr) {
+  for (let i = 0; i < arr.length; i++) {
+    arr[i] = byteSwap(arr[i]);
+  }
+  return arr;
+}
+var swap32IfBE = isLE ? (u) => u : byteSwap32;
 var hasHexBuiltin = /* @__PURE__ */ (() => (
   // @ts-ignore
   typeof Uint8Array.from([]).toHex === "function" && typeof Uint8Array.fromHex === "function"
@@ -137,17 +151,17 @@ function randomBytes(bytesLength = 32) {
 }
 
 // ../node_modules/@noble/hashes/esm/_md.js
-function setBigUint64(view2, byteOffset, value, isLE) {
+function setBigUint64(view2, byteOffset, value, isLE2) {
   if (typeof view2.setBigUint64 === "function")
-    return view2.setBigUint64(byteOffset, value, isLE);
+    return view2.setBigUint64(byteOffset, value, isLE2);
   const _32n2 = BigInt(32);
   const _u32_max = BigInt(4294967295);
   const wh = Number(value >> _32n2 & _u32_max);
   const wl = Number(value & _u32_max);
-  const h = isLE ? 4 : 0;
-  const l = isLE ? 0 : 4;
-  view2.setUint32(byteOffset + h, wh, isLE);
-  view2.setUint32(byteOffset + l, wl, isLE);
+  const h = isLE2 ? 4 : 0;
+  const l = isLE2 ? 0 : 4;
+  view2.setUint32(byteOffset + h, wh, isLE2);
+  view2.setUint32(byteOffset + l, wl, isLE2);
 }
 function Chi(a, b, c) {
   return a & b ^ ~a & c;
@@ -156,7 +170,7 @@ function Maj(a, b, c) {
   return a & b ^ a & c ^ b & c;
 }
 var HashMD = class extends Hash {
-  constructor(blockLen, outputLen, padOffset, isLE) {
+  constructor(blockLen, outputLen, padOffset, isLE2) {
     super();
     this.finished = false;
     this.length = 0;
@@ -165,7 +179,7 @@ var HashMD = class extends Hash {
     this.blockLen = blockLen;
     this.outputLen = outputLen;
     this.padOffset = padOffset;
-    this.isLE = isLE;
+    this.isLE = isLE2;
     this.buffer = new Uint8Array(blockLen);
     this.view = createView(this.buffer);
   }
@@ -199,7 +213,7 @@ var HashMD = class extends Hash {
     aexists(this);
     aoutput(out, this);
     this.finished = true;
-    const { buffer, view: view2, blockLen, isLE } = this;
+    const { buffer, view: view2, blockLen, isLE: isLE2 } = this;
     let { pos } = this;
     buffer[pos++] = 128;
     clean(this.buffer.subarray(pos));
@@ -209,7 +223,7 @@ var HashMD = class extends Hash {
     }
     for (let i = pos; i < blockLen; i++)
       buffer[i] = 0;
-    setBigUint64(view2, blockLen - 8, BigInt(this.length * 8), isLE);
+    setBigUint64(view2, blockLen - 8, BigInt(this.length * 8), isLE2);
     this.process(view2, 0);
     const oview = createView(out);
     const len = this.outputLen;
@@ -220,7 +234,7 @@ var HashMD = class extends Hash {
     if (outLen > state.length)
       throw new Error("_sha2: outputLen bigger than state");
     for (let i = 0; i < outLen; i++)
-      oview.setUint32(4 * i, state[i], isLE);
+      oview.setUint32(4 * i, state[i], isLE2);
   }
   digest() {
     const { buffer, outputLen } = this;
@@ -298,6 +312,10 @@ var rotrSH = (h, l, s) => h >>> s | l << 32 - s;
 var rotrSL = (h, l, s) => h << 32 - s | l >>> s;
 var rotrBH = (h, l, s) => h << 64 - s | l >>> s - 32;
 var rotrBL = (h, l, s) => h >>> s - 32 | l << 64 - s;
+var rotlSH = (h, l, s) => h << s | l >>> 32 - s;
+var rotlSL = (h, l, s) => l << s | h >>> 32 - s;
+var rotlBH = (h, l, s) => l << s - 32 | h >>> 64 - s;
+var rotlBL = (h, l, s) => h << s - 32 | l >>> 64 - s;
 function add(Ah, Al, Bh, Bl) {
   const l = (Al >>> 0) + (Bl >>> 0);
   return { h: Ah + Bh + (l / 2 ** 32 | 0) | 0, l: l | 0 };
@@ -976,7 +994,7 @@ function nLength(n, nBitLength) {
   const nByteLength = Math.ceil(_nBitLength / 8);
   return { nBitLength: _nBitLength, nByteLength };
 }
-function Field(ORDER, bitLenOrOpts, isLE = false, opts = {}) {
+function Field(ORDER, bitLenOrOpts, isLE2 = false, opts = {}) {
   if (ORDER <= _0n2)
     throw new Error("invalid field: expected ORDER > 0, got " + ORDER);
   let _nbitLength = void 0;
@@ -984,7 +1002,7 @@ function Field(ORDER, bitLenOrOpts, isLE = false, opts = {}) {
   let modFromBytes = false;
   let allowedLengths = void 0;
   if (typeof bitLenOrOpts === "object" && bitLenOrOpts != null) {
-    if (opts.sqrt || isLE)
+    if (opts.sqrt || isLE2)
       throw new Error("cannot specify opts in two arguments");
     const _opts = bitLenOrOpts;
     if (_opts.BITS)
@@ -992,7 +1010,7 @@ function Field(ORDER, bitLenOrOpts, isLE = false, opts = {}) {
     if (_opts.sqrt)
       _sqrt = _opts.sqrt;
     if (typeof _opts.isLE === "boolean")
-      isLE = _opts.isLE;
+      isLE2 = _opts.isLE;
     if (typeof _opts.modFromBytes === "boolean")
       modFromBytes = _opts.modFromBytes;
     allowedLengths = _opts.allowedLengths;
@@ -1002,15 +1020,15 @@ function Field(ORDER, bitLenOrOpts, isLE = false, opts = {}) {
     if (opts.sqrt)
       _sqrt = opts.sqrt;
   }
-  const { nBitLength: BITS, nByteLength: BYTES } = nLength(ORDER, _nbitLength);
-  if (BYTES > 2048)
+  const { nBitLength: BITS, nByteLength: BYTES2 } = nLength(ORDER, _nbitLength);
+  if (BYTES2 > 2048)
     throw new Error("invalid field: expected ORDER of <= 2048 bytes");
   let sqrtP;
   const f = Object.freeze({
     ORDER,
-    isLE,
+    isLE: isLE2,
     BITS,
-    BYTES,
+    BYTES: BYTES2,
     MASK: bitMask(BITS),
     ZERO: _0n2,
     ONE: _1n2,
@@ -1044,19 +1062,19 @@ function Field(ORDER, bitLenOrOpts, isLE = false, opts = {}) {
         sqrtP = FpSqrt(ORDER);
       return sqrtP(f, n);
     }),
-    toBytes: (num) => isLE ? numberToBytesLE(num, BYTES) : numberToBytesBE(num, BYTES),
+    toBytes: (num) => isLE2 ? numberToBytesLE(num, BYTES2) : numberToBytesBE(num, BYTES2),
     fromBytes: (bytes, skipValidation = true) => {
       if (allowedLengths) {
-        if (!allowedLengths.includes(bytes.length) || bytes.length > BYTES) {
+        if (!allowedLengths.includes(bytes.length) || bytes.length > BYTES2) {
           throw new Error("Field.fromBytes: expected " + allowedLengths + " bytes, got " + bytes.length);
         }
-        const padded = new Uint8Array(BYTES);
-        padded.set(bytes, isLE ? 0 : padded.length - bytes.length);
+        const padded = new Uint8Array(BYTES2);
+        padded.set(bytes, isLE2 ? 0 : padded.length - bytes.length);
         bytes = padded;
       }
-      if (bytes.length !== BYTES)
-        throw new Error("Field.fromBytes: expected " + BYTES + " bytes, got " + bytes.length);
-      let scalar = isLE ? bytesToNumberLE(bytes) : bytesToNumberBE(bytes);
+      if (bytes.length !== BYTES2)
+        throw new Error("Field.fromBytes: expected " + BYTES2 + " bytes, got " + bytes.length);
+      let scalar = isLE2 ? bytesToNumberLE(bytes) : bytesToNumberBE(bytes);
       if (modFromBytes)
         scalar = mod(scalar, ORDER);
       if (!skipValidation) {
@@ -1305,14 +1323,14 @@ function pippenger(c, fieldN, points, scalars) {
   }
   return sum;
 }
-function createField(order, field, isLE) {
+function createField(order, field, isLE2) {
   if (field) {
     if (field.ORDER !== order)
       throw new Error("Field.ORDER must match order: Fp == p, Fn == n");
     validateField(field);
     return field;
   } else {
-    return Field(order, { isLE });
+    return Field(order, { isLE: isLE2 });
   }
 }
 function _createCurveFields(type, CURVE, curveOpts = {}, FpFnLE) {
@@ -1896,7 +1914,188 @@ var ed25519Defaults = /* @__PURE__ */ (() => ({
 }))();
 var ed25519 = /* @__PURE__ */ (() => twistedEdwards(ed25519Defaults))();
 
-// ../packages/sdk/dist/chunk-BBB742LV.js
+// ../node_modules/@noble/hashes/esm/sha3.js
+var _0n6 = BigInt(0);
+var _1n6 = BigInt(1);
+var _2n4 = BigInt(2);
+var _7n2 = BigInt(7);
+var _256n = BigInt(256);
+var _0x71n = BigInt(113);
+var SHA3_PI = [];
+var SHA3_ROTL = [];
+var _SHA3_IOTA = [];
+for (let round = 0, R = _1n6, x = 1, y = 0; round < 24; round++) {
+  [x, y] = [y, (2 * x + 3 * y) % 5];
+  SHA3_PI.push(2 * (5 * y + x));
+  SHA3_ROTL.push((round + 1) * (round + 2) / 2 % 64);
+  let t = _0n6;
+  for (let j = 0; j < 7; j++) {
+    R = (R << _1n6 ^ (R >> _7n2) * _0x71n) % _256n;
+    if (R & _2n4)
+      t ^= _1n6 << (_1n6 << /* @__PURE__ */ BigInt(j)) - _1n6;
+  }
+  _SHA3_IOTA.push(t);
+}
+var IOTAS = split(_SHA3_IOTA, true);
+var SHA3_IOTA_H = IOTAS[0];
+var SHA3_IOTA_L = IOTAS[1];
+var rotlH = (h, l, s) => s > 32 ? rotlBH(h, l, s) : rotlSH(h, l, s);
+var rotlL = (h, l, s) => s > 32 ? rotlBL(h, l, s) : rotlSL(h, l, s);
+function keccakP(s, rounds = 24) {
+  const B = new Uint32Array(5 * 2);
+  for (let round = 24 - rounds; round < 24; round++) {
+    for (let x = 0; x < 10; x++)
+      B[x] = s[x] ^ s[x + 10] ^ s[x + 20] ^ s[x + 30] ^ s[x + 40];
+    for (let x = 0; x < 10; x += 2) {
+      const idx1 = (x + 8) % 10;
+      const idx0 = (x + 2) % 10;
+      const B0 = B[idx0];
+      const B1 = B[idx0 + 1];
+      const Th = rotlH(B0, B1, 1) ^ B[idx1];
+      const Tl = rotlL(B0, B1, 1) ^ B[idx1 + 1];
+      for (let y = 0; y < 50; y += 10) {
+        s[x + y] ^= Th;
+        s[x + y + 1] ^= Tl;
+      }
+    }
+    let curH = s[2];
+    let curL = s[3];
+    for (let t = 0; t < 24; t++) {
+      const shift = SHA3_ROTL[t];
+      const Th = rotlH(curH, curL, shift);
+      const Tl = rotlL(curH, curL, shift);
+      const PI = SHA3_PI[t];
+      curH = s[PI];
+      curL = s[PI + 1];
+      s[PI] = Th;
+      s[PI + 1] = Tl;
+    }
+    for (let y = 0; y < 50; y += 10) {
+      for (let x = 0; x < 10; x++)
+        B[x] = s[y + x];
+      for (let x = 0; x < 10; x++)
+        s[y + x] ^= ~B[(x + 2) % 10] & B[(x + 4) % 10];
+    }
+    s[0] ^= SHA3_IOTA_H[round];
+    s[1] ^= SHA3_IOTA_L[round];
+  }
+  clean(B);
+}
+var Keccak = class _Keccak extends Hash {
+  // NOTE: we accept arguments in bytes instead of bits here.
+  constructor(blockLen, suffix, outputLen, enableXOF = false, rounds = 24) {
+    super();
+    this.pos = 0;
+    this.posOut = 0;
+    this.finished = false;
+    this.destroyed = false;
+    this.enableXOF = false;
+    this.blockLen = blockLen;
+    this.suffix = suffix;
+    this.outputLen = outputLen;
+    this.enableXOF = enableXOF;
+    this.rounds = rounds;
+    anumber(outputLen);
+    if (!(0 < blockLen && blockLen < 200))
+      throw new Error("only keccak-f1600 function is supported");
+    this.state = new Uint8Array(200);
+    this.state32 = u32(this.state);
+  }
+  clone() {
+    return this._cloneInto();
+  }
+  keccak() {
+    swap32IfBE(this.state32);
+    keccakP(this.state32, this.rounds);
+    swap32IfBE(this.state32);
+    this.posOut = 0;
+    this.pos = 0;
+  }
+  update(data2) {
+    aexists(this);
+    data2 = toBytes(data2);
+    abytes(data2);
+    const { blockLen, state } = this;
+    const len = data2.length;
+    for (let pos = 0; pos < len; ) {
+      const take = Math.min(blockLen - this.pos, len - pos);
+      for (let i = 0; i < take; i++)
+        state[this.pos++] ^= data2[pos++];
+      if (this.pos === blockLen)
+        this.keccak();
+    }
+    return this;
+  }
+  finish() {
+    if (this.finished)
+      return;
+    this.finished = true;
+    const { state, suffix, pos, blockLen } = this;
+    state[pos] ^= suffix;
+    if ((suffix & 128) !== 0 && pos === blockLen - 1)
+      this.keccak();
+    state[blockLen - 1] ^= 128;
+    this.keccak();
+  }
+  writeInto(out) {
+    aexists(this, false);
+    abytes(out);
+    this.finish();
+    const bufferOut = this.state;
+    const { blockLen } = this;
+    for (let pos = 0, len = out.length; pos < len; ) {
+      if (this.posOut >= blockLen)
+        this.keccak();
+      const take = Math.min(blockLen - this.posOut, len - pos);
+      out.set(bufferOut.subarray(this.posOut, this.posOut + take), pos);
+      this.posOut += take;
+      pos += take;
+    }
+    return out;
+  }
+  xofInto(out) {
+    if (!this.enableXOF)
+      throw new Error("XOF is not possible for this instance");
+    return this.writeInto(out);
+  }
+  xof(bytes) {
+    anumber(bytes);
+    return this.xofInto(new Uint8Array(bytes));
+  }
+  digestInto(out) {
+    aoutput(out, this);
+    if (this.finished)
+      throw new Error("digest() was already called");
+    this.writeInto(out);
+    this.destroy();
+    return out;
+  }
+  digest() {
+    return this.digestInto(new Uint8Array(this.outputLen));
+  }
+  destroy() {
+    this.destroyed = true;
+    clean(this.state);
+  }
+  _cloneInto(to) {
+    const { blockLen, suffix, outputLen, rounds, enableXOF } = this;
+    to || (to = new _Keccak(blockLen, suffix, outputLen, enableXOF, rounds));
+    to.state32.set(this.state32);
+    to.pos = this.pos;
+    to.posOut = this.posOut;
+    to.finished = this.finished;
+    to.rounds = rounds;
+    to.suffix = suffix;
+    to.outputLen = outputLen;
+    to.enableXOF = enableXOF;
+    to.destroyed = this.destroyed;
+    return to;
+  }
+};
+var gen = (suffix, blockLen, outputLen) => createHasher(() => new Keccak(blockLen, suffix, outputLen));
+var keccak_256 = /* @__PURE__ */ (() => gen(1, 136, 256 / 8))();
+
+// ../packages/sdk/dist/chunk-7OH7BQCV.js
 var ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 var MAP = new Map([...ALPHABET].map((c, i) => [c, i]));
 function base58encode(bytes) {
@@ -1966,6 +2165,12 @@ function toHex(bytes) {
   for (const b of bytes)
     out += b.toString(16).padStart(2, "0");
   return out;
+}
+function toBase64(bytes) {
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 32768)
+    text += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  return btoa(text);
 }
 function fromBase64(text) {
   const raw = atob(text);
@@ -2206,8 +2411,8 @@ function readMessage(r) {
   const blockhash = base58encode(r.take(32));
   const instructions = Array.from({ length: r.short() }, () => {
     const program = r.u8();
-    const list = [...r.take(r.short())];
-    return { program, accounts: list, data: r.take(r.short()) };
+    const list2 = [...r.take(r.short())];
+    return { program, accounts: list2, data: r.take(r.short()) };
   });
   const lookups = version === 0 ? Array.from({ length: r.short() }, () => ({
     table: base58encode(r.take(32)),
@@ -2289,10 +2494,188 @@ function allAccounts(tx, tables) {
   });
   return { accounts: [...tx.accounts, ...pick("writable"), ...pick("readonly")], missingTables };
 }
+function cleanText(text, max) {
+  return text.normalize("NFC").replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+}
+var SETTING_KINDS = ["fee", "limit", "switch", "admin", "price"];
+var SETTING_BYTES = { bool: 1, u8: 1, i8: 1, u16: 2, i16: 2, u32: 4, i32: 4, f32: 4, u64: 8, i64: 8, f64: 8, u128: 16, i128: 16, u256: 32, i256: 32, pubkey: 32 };
+var MAX_SETTING_TYPES = 12;
+var MAX_SETTING_ACCOUNTS = 64;
+var MAX_SETTING_FIELDS = 64;
+var MAX_SETTING_SPANS = 8;
+var MAX_SETTING_DATA = 4096;
+var whole = (n, max) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0 && n <= max;
+var only = (o, fields, what) => {
+  for (const k of Object.keys(o))
+    if (!fields.includes(k))
+      throw new Error(`unknown field "${what}.${k.slice(0, 40)}"`);
+};
+var record = (x, what) => {
+  if (typeof x !== "object" || x === null || Array.isArray(x))
+    throw new Error(`${what} must be an object`);
+  return x;
+};
+var list = (x, max, what) => {
+  if (!Array.isArray(x) || x.length > max)
+    throw new Error(`${what} must be a list of at most ${max}`);
+  return x;
+};
+function parseSettingsType(input2) {
+  const t = record(input2, "a settings type");
+  only(t, ["name", "tag", "fields", "spans"], "type");
+  if (typeof t.name !== "string" || !t.name || t.name.length > 60)
+    throw new Error("the name of a settings type must be short text");
+  if (typeof t.tag !== "string" || !/^[0-9a-f]{16}$/.test(t.tag))
+    throw new Error("the tag of a settings type must be eight bytes in hex");
+  let end = 8;
+  let total = 0;
+  const spans = list(t.spans, MAX_SETTING_SPANS, "spans").map((s) => {
+    if (!Array.isArray(s) || s.length !== 2 || !whole(s[0], 1e7) || !whole(s[1], MAX_SETTING_DATA) || s[1] < 1 || s[0] < end)
+      throw new Error("the spans of a settings type must follow each other");
+    end = s[0] + s[1];
+    total += s[1];
+    return [s[0], s[1]];
+  });
+  if (!spans.length || total > MAX_SETTING_DATA)
+    throw new Error(`a settings type compares between 1 and ${MAX_SETTING_DATA} bytes`);
+  const fields = list(t.fields, MAX_SETTING_FIELDS, "fields").map((x) => {
+    const f = record(x, "a setting");
+    only(f, ["name", "kind", "at", "type"], "setting");
+    if (typeof f.name !== "string" || !f.name || f.name.length > 80)
+      throw new Error("the name of a setting must be short text");
+    if (!SETTING_KINDS.includes(f.kind))
+      throw new Error("unknown kind of setting");
+    const bytes = typeof f.type === "string" && Object.hasOwn(SETTING_BYTES, f.type) ? SETTING_BYTES[f.type] : 0;
+    if (!bytes || !whole(f.at, 1e7) || !spans.some(([at, n]) => f.at >= at && f.at + bytes <= at + n))
+      throw new Error("a setting lies outside of what is compared");
+    return { name: cleanText(f.name, 80), kind: f.kind, at: f.at, type: f.type };
+  });
+  if (!fields.length)
+    throw new Error("a settings type without settings");
+  return { name: cleanText(t.name, 60), tag: t.tag, fields, spans };
+}
+function parseSettings(input2) {
+  const s = record(input2, "settings");
+  only(s, ["types", "accounts"], "settings");
+  const types = list(s.types, MAX_SETTING_TYPES, "settings.types").map(parseSettingsType);
+  const seen = /* @__PURE__ */ new Set();
+  const accounts = list(s.accounts, MAX_SETTING_ACCOUNTS, "settings.accounts").map((x) => {
+    const a = record(x, "a settings account");
+    only(a, ["address", "type", "data"], "settings account");
+    if (!isAddress(a.address) || seen.has(a.address))
+      throw new Error("a settings account must be an address that is listed once");
+    seen.add(a.address);
+    const type = whole(a.type, MAX_SETTING_TYPES) ? types[a.type] : void 0;
+    if (!type)
+      throw new Error("a settings account names a type that is not listed");
+    if (typeof a.data !== "string" || a.data.length > MAX_SETTING_DATA * 2 || !/^[A-Za-z0-9+/]*={0,2}$/.test(a.data))
+      throw new Error("the copy of a settings account must be base64");
+    if (fromBase64(a.data).length !== spanBytes(type))
+      throw new Error("the copy of a settings account has another length than its type");
+    return { address: a.address, type: a.type, data: a.data };
+  });
+  if (!types.length || !accounts.length)
+    throw new Error("settings without an account");
+  return { types, accounts };
+}
+var spanBytes = (t) => t.spans.reduce((n, [, l]) => n + l, 0);
+function readSpans(type, account) {
+  if (!hasTag(type, account))
+    return null;
+  const last = type.spans.at(-1);
+  if (account.length < last[0] + last[1])
+    return null;
+  return concat(...type.spans.map(([at, n]) => account.subarray(at, at + n)));
+}
+var hasTag = (type, account) => account.length >= 8 && tagOf(account) === type.tag;
+var tagOf = (account) => [...account.subarray(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("");
+function settingValue(type, field, spans) {
+  let before = 0;
+  for (const [at, n] of type.spans) {
+    if (field.at >= at && field.at < at + n)
+      return valueOf(field.type, spans.subarray(before + field.at - at, before + field.at - at + SETTING_BYTES[field.type]));
+    before += n;
+  }
+  throw new Error("a setting lies outside of what is compared");
+}
+function valueOf(type, b) {
+  if (type === "pubkey")
+    return base58encode(b);
+  if (type === "bool")
+    return b[0] ? "true" : "false";
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  if (type === "f32")
+    return String(v.getFloat32(0, true));
+  if (type === "f64")
+    return String(v.getFloat64(0, true));
+  let n = 0n;
+  for (let i = b.length - 1; i >= 0; i--)
+    n = n << 8n | BigInt(b[i]);
+  if (type[0] === "i" && b[b.length - 1] & 128)
+    n -= 1n << BigInt(b.length * 8);
+  return String(n);
+}
+function compareSettings(type, account, approved, now2) {
+  if (now2 && equalBytes2(approved, now2))
+    return [];
+  if (!now2)
+    return [{ account, of: type.name, name: "", kind: null, type: "", from: null, to: null }];
+  const out = type.fields.flatMap((f) => {
+    const from = settingValue(type, f, approved);
+    const to = settingValue(type, f, now2);
+    return from === to ? [] : [{ account, of: type.name, name: f.name, kind: f.kind, type: f.type, from, to }];
+  });
+  return out.length ? out : [{ account, of: type.name, name: "", kind: null, type: "", from: "", to: "" }];
+}
+function settingLabel(name) {
+  const parts = name.split(".");
+  let last = parts.at(-1);
+  if (/^(v|value|amount|numerator|denominator|bps|rate|address|key|status|enabled|authority|\d+)(\[\d+\])?$/.test(last) && parts.length > 1)
+    last = `${parts.at(-2)} ${last === "v" || last === "value" ? "" : last}`;
+  return last.replace(/\[(\d+)\]/g, (_, n) => ` ${Number(n) + 1}`).replace(/_?(basis_points|bps|pct|percent|percentage)(?=_|$| )/g, "").replace(/_/g, " ").replace(/\s+/g, " ").trim() || cleanText(name.replace(/_/g, " "), 80);
+}
+var grouped = (n) => n.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+function settingText(field, value) {
+  if (value === null || value === "")
+    return "not known";
+  if (field.type === "bool")
+    return value === "true" ? "on" : "off";
+  if (field.type === "pubkey")
+    return value === "11111111111111111111111111111111" ? "nobody" : value;
+  if (/^-?\d+$/.test(value) && value.length < 15) {
+    const last = field.name.split(".").at(-1);
+    const n = Number(value);
+    if (/(^|_)(bps|basis_points)(_|$)/.test(last))
+      return `${trim(n / 100)}%`;
+    if (/(^|_)(pct|percent|percentage)(_|$)/.test(last))
+      return `${trim(n)}%`;
+    if (/(_|^)(seconds|secs)$/.test(last) && n >= 60)
+      return n % 86400 === 0 ? plural(n / 86400, "day") : n % 3600 === 0 ? plural(n / 3600, "hour") : n % 60 === 0 ? plural(n / 60, "minute") : plural(n, "second");
+  }
+  return /^-?\d+$/.test(value) ? grouped(value) : value;
+}
+var trim = (n) => String(Number(n.toFixed(2)));
+var plural = (n, one) => `${grouped(String(n))} ${one}${n === 1 ? "" : "s"}`;
+var checksFor = (s) => s.accounts.map((a) => {
+  const all = fromBase64(a.data);
+  let from = 0;
+  return { account: a.address, spans: s.types[a.type].spans.map(([at, n]) => ({ at, data: all.slice(from, from += n) })) };
+});
+var copyOf = (type, account) => {
+  const s = readSpans(type, account);
+  return s && toBase64(s);
+};
+var spanHash = (data2) => keccak_256(data2);
 var EQUAL = 0;
 var LESS_OR_EQUAL = 5;
 var GREATER_OR_EQUAL = 4;
 var LOG_SILENT = 0;
+var DATA = 2;
+var DATA_MULTI = 3;
+var INFO = 5;
+var INFO_MULTI = 6;
+var BYTES = 11;
+var DATA_HASH = 8;
 var UPGRADEABLE = 13;
 var UPGRADEABLE_MULTI = 14;
 var CLOCK = 15;
@@ -2313,6 +2696,44 @@ function programDataCheck(check2) {
     throw new Error("nothing to check");
   return parts.length === 1 ? concat(new Uint8Array([UPGRADEABLE, LOG_SILENT]), parts[0]) : concat(new Uint8Array([UPGRADEABLE_MULTI, LOG_SILENT, parts.length]), ...parts);
 }
+function compact(n) {
+  const out = [];
+  do {
+    const rest = Math.floor(n / 128);
+    out.push(n % 128 | (rest ? 128 : 0));
+    n = rest;
+  } while (n);
+  return new Uint8Array(out);
+}
+function readCompact(r) {
+  let n = 0;
+  for (let i = 0; i < 5; i++) {
+    const b = r.u8();
+    n += (b & 127) * 128 ** i;
+    if (b < 128) {
+      if (i && !b)
+        throw new Error("a number is written longer than needed");
+      return n;
+    }
+  }
+  throw new Error("a number is too large");
+}
+function accountCheck(spans) {
+  if (!spans.length)
+    throw new Error("nothing to check");
+  const written = [];
+  const hashed = [];
+  for (const s of spans) {
+    const plain2 = concat(compact(s.at), new Uint8Array([BYTES]), compact(s.data.length), s.data, new Uint8Array([EQUAL]));
+    const hash = concat(new Uint8Array([DATA_HASH]), spanHash(s.data), compact(s.at), compact(s.data.length));
+    if (plain2.length <= hash.length)
+      written.push(plain2);
+    else
+      hashed.push(hash);
+  }
+  const pack = (one, many, parts) => !parts.length ? [] : [parts.length === 1 ? concat(new Uint8Array([one, LOG_SILENT]), parts[0]) : concat(new Uint8Array([many, LOG_SILENT, parts.length]), ...parts)];
+  return [...pack(DATA, DATA_MULTI, written), ...pack(INFO, INFO_MULTI, hashed)];
+}
 var clockSlotCheck = (slot) => concat(new Uint8Array([CLOCK, LOG_SILENT, CLOCK_SLOT]), u64le(slot), new Uint8Array([GREATER_OR_EQUAL]));
 var clockTimeCheck = (unixSeconds) => concat(new Uint8Array([CLOCK, LOG_SILENT, CLOCK_TIME]), i64le(unixSeconds), new Uint8Array([LESS_OR_EQUAL]));
 function decodeCheck(data2) {
@@ -2331,6 +2752,28 @@ function decodeCheck(data2) {
       if (field === CLOCK_TIME && op === LESS_OR_EQUAL)
         return { kind: "clockTime", time: Number(view(raw).getBigInt64(0, true)) };
       return null;
+    }
+    if (type === DATA || type === DATA_MULTI || type === INFO || type === INFO_MULTI) {
+      const parts = [];
+      const many = type === DATA || type === INFO ? 1 : r.u8();
+      for (let i = 0; i < many; i++) {
+        if (type === DATA || type === DATA_MULTI) {
+          const at = readCompact(r);
+          if (r.u8() !== BYTES)
+            return null;
+          const length = readCompact(r);
+          const data22 = r.take(length);
+          if (r.u8() !== EQUAL)
+            return null;
+          parts.push({ at, length, data: data22 });
+        } else {
+          if (r.u8() !== DATA_HASH)
+            return null;
+          const hash = r.take(32);
+          parts.push({ at: readCompact(r), length: readCompact(r), hash });
+        }
+      }
+      return r.left || !parts.length ? null : { kind: "account", parts };
     }
     if (type !== UPGRADEABLE && type !== UPGRADEABLE_MULTI)
       return null;
@@ -2360,9 +2803,9 @@ var MAX_NAME = 60;
 var ApprovalError = class extends Error {
   name = "ApprovalError";
 };
-var FIELDS = /* @__PURE__ */ new Set(["v", "program", "slot", "codeHash", "authority", "rule", "approvedAt", "expiresAt", "name"]);
+var FIELDS = /* @__PURE__ */ new Set(["v", "program", "slot", "codeHash", "authority", "rule", "approvedAt", "expiresAt", "name", "settings"]);
 var RULE_FIELDS = /* @__PURE__ */ new Set(["code", "key", "waitSeconds"]);
-var whole = (n, max = Number.MAX_SAFE_INTEGER) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0 && n <= max;
+var whole2 = (n, max = Number.MAX_SAFE_INTEGER) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0 && n <= max;
 function parseApproval(input2) {
   const bad = (why) => {
     throw new ApprovalError(why);
@@ -2377,15 +2820,15 @@ function parseApproval(input2) {
     bad("unknown approval version");
   if (!isAddress(a.program))
     bad("program is not an address");
-  if (!whole(a.slot) || a.slot === 0)
+  if (!whole2(a.slot) || a.slot === 0)
     bad("slot must be a whole number");
   if (typeof a.codeHash !== "string" || !/^[0-9a-f]{64}$/.test(a.codeHash))
     bad("codeHash must be a SHA-256 in lower case hex");
   if (a.authority !== null && !isAddress(a.authority))
     bad("authority must be an address or null");
-  if (!whole(a.approvedAt, 1e11))
+  if (!whole2(a.approvedAt, 1e11))
     bad("approvedAt must be unix seconds");
-  if (a.expiresAt !== void 0 && !whole(a.expiresAt, 1e11))
+  if (a.expiresAt !== void 0 && !whole2(a.expiresAt, 1e11))
     bad("expiresAt must be unix seconds");
   if (a.name !== void 0 && (typeof a.name !== "string" || a.name.length > MAX_NAME))
     bad(`name must be text of at most ${MAX_NAME} characters`);
@@ -2403,6 +2846,12 @@ function parseApproval(input2) {
     out.expiresAt = a.expiresAt;
   if (a.name !== void 0)
     out.name = cleanText(a.name, MAX_NAME);
+  if (a.settings !== void 0)
+    try {
+      out.settings = parseSettings(a.settings);
+    } catch (e) {
+      bad(e.message);
+    }
   return out;
 }
 function parseRule(input2) {
@@ -2419,7 +2868,7 @@ function parseRule(input2) {
   if (r.code === "any" && !r.key)
     throw new ApprovalError("a rule must check something: the code, the key, or both");
   if (r.code === "wait") {
-    if (!whole(r.waitSeconds, MAX_WAIT_SECONDS) || r.waitSeconds < 60)
+    if (!whole2(r.waitSeconds, MAX_WAIT_SECONDS) || r.waitSeconds < 60)
       throw new ApprovalError("rule.waitSeconds must be between 60 seconds and 90 days");
     return { code: "wait", key: r.key, waitSeconds: r.waitSeconds };
   }
@@ -2438,11 +2887,9 @@ function makeApproval(shown, options = {}) {
     rule: options.rule ?? EXACT,
     approvedAt: options.now ?? Math.floor(Date.now() / 1e3),
     ...options.expiresAt !== void 0 ? { expiresAt: options.expiresAt } : {},
-    ...options.name ? { name: cleanText(options.name, MAX_NAME) } : {}
+    ...options.name ? { name: cleanText(options.name, MAX_NAME) } : {},
+    ...options.settings ? { settings: options.settings } : {}
   });
-}
-function cleanText(text, max) {
-  return text.normalize("NFC").replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 }
 var FASTEST_SLOT_MS = 200;
 var slotsForWait = (seconds, measuredSlotMs = FASTEST_SLOT_MS) => Math.ceil(seconds * 1e3 / Math.max(50, Math.min(FASTEST_SLOT_MS, measuredSlotMs)));
@@ -2455,11 +2902,13 @@ function compareApproval(a, now2, clock) {
     return { status: "expired", at: a.expiresAt };
   if (a.rule.key && now2.authority !== a.authority)
     return { status: "key-moved", approved: a.authority, now: now2.authority };
+  const s = a.settings ? now2.settings : void 0;
+  const settings = s && (s.changes.length || s.fresh.length) ? { status: "settings", ...s } : null;
   if (now2.slot === a.slot || a.rule.code === "any")
-    return { status: "same" };
+    return settings ?? { status: "same" };
   if (a.rule.code === "wait" && now2.slot > a.slot) {
     const readyAtSlot = now2.slot + slotsForWait(a.rule.waitSeconds, clock.slotMs);
-    return clock.slot >= readyAtSlot ? { status: "accepted", slot: now2.slot } : { status: "waiting", approvedSlot: a.slot, slot: now2.slot, readyAtSlot };
+    return clock.slot >= readyAtSlot ? settings ?? { status: "accepted", slot: now2.slot } : { status: "waiting", approvedSlot: a.slot, slot: now2.slot, readyAtSlot };
   }
   return { status: "changed", approvedSlot: a.slot, slot: now2.slot };
 }
@@ -2479,10 +2928,13 @@ function lockFor(a, state, slotMs) {
     lock.notAfter = a.expiresAt;
   if (state?.size)
     lock.size = state.size;
+  if (a.settings)
+    lock.settings = checksFor(a.settings);
   return lock;
 }
 var COMPUTE_PER_APP = 2500;
 var COMPUTE_PER_CLOCK = 1500;
+var COMPUTE_PER_SETTINGS = 4e3;
 var LIGHTHOUSE_LOADED_BYTES = 5e5;
 var UNKNOWN_APP_BYTES = 10485760;
 var MAX_COMPUTE = 14e5;
@@ -2510,22 +2962,30 @@ function lockTransaction(input2, locks, options = {}) {
     wanted.push({ account: null, data: clockSlotCheck(merged.notBeforeSlot) });
   if (merged.notAfter !== void 0)
     wanted.push({ account: null, data: clockTimeCheck(merged.notAfter) });
+  const inside = /* @__PURE__ */ new Set([...tx.accounts, ...tx.lookups.flatMap((l) => [...l.writable, ...l.readonly].map((i) => options.tables?.[l.table]?.[i] ?? ""))]);
+  const used = merged.settings.filter((s) => inside.has(s.account));
+  for (const s of used)
+    for (const data2 of accountCheck(s.spans))
+      wanted.push({ account: s.account, data: data2 });
+  const settings = [...new Set(used.map((s) => s.account))];
   const existing = tx.instructions.filter((i) => tx.accounts[i.program] === LIGHTHOUSE);
   const missing = wanted.filter((w) => !existing.some((i) => equalBytes2(i.data, w.data) && (w.account === null ? true : i.accounts.length === 1 && tx.accounts[i.accounts[0]] === w.account)));
   const locked = [...new Set(merged.apps.map((l) => l.program))];
   const limit = SIZE_LIMIT[tx.version];
   if (!missing.length) {
     const bytes2 = input2 instanceof Uint8Array ? input2 : serializeTransaction(tx);
-    return { ok: true, transaction: bytes2, locked, addedBytes: 0, size: bytes2.length, sizeLimit: limit };
+    return { ok: true, transaction: bytes2, locked, settings, addedBytes: 0, size: bytes2.length, sizeLimit: limit };
   }
   if (isSigned(tx))
     return { ok: false, code: "already-signed" };
-  const next = appendReadonly(tx, [LIGHTHOUSE, ...missing.flatMap((m) => m.account ? [m.account] : [])]);
+  const open = settings.reduce((t, account) => pullFromTable(t, account, options.tables ?? {}), tx);
+  const next = appendReadonly(open, [LIGHTHOUSE, ...missing.flatMap((m) => m.account ? [m.account] : [])]);
   const lighthouse = next.accounts.indexOf(LIGHTHOUSE);
   next.instructions.push(...missing.map((m) => ({ program: lighthouse, accounts: m.account ? [next.accounts.indexOf(m.account)] : [], data: m.data })));
   const clocks = missing.filter((m) => m.account === null).length;
+  const accountChecks = missing.filter((m) => m.account !== null && settings.includes(m.account)).length;
   const loaded = merged.apps.reduce((n, l) => n + (l.size ?? UNKNOWN_APP_BYTES) + 128, 0);
-  raiseLimits(next, (missing.length - clocks) * COMPUTE_PER_APP + clocks * COMPUTE_PER_CLOCK, loaded + LIGHTHOUSE_LOADED_BYTES);
+  raiseLimits(next, (missing.length - clocks - accountChecks) * COMPUTE_PER_APP + clocks * COMPUTE_PER_CLOCK + accountChecks * COMPUTE_PER_SETTINGS, loaded + LIGHTHOUSE_LOADED_BYTES);
   const total = next.accounts.length + next.lookups.reduce((n, l) => n + l.writable.length + l.readonly.length, 0);
   if (total > MAX_ACCOUNTS)
     return { ok: false, code: "too-many", what: "accounts", limit: MAX_ACCOUNTS };
@@ -2534,11 +2994,13 @@ function lockTransaction(input2, locks, options = {}) {
   const bytes = serializeTransaction(next);
   if (bytes.length > limit)
     return { ok: false, code: "too-big", size: bytes.length, sizeLimit: limit, missingBytes: bytes.length - limit };
-  return { ok: true, transaction: bytes, locked, addedBytes: bytes.length - before, size: bytes.length, sizeLimit: limit };
+  return { ok: true, transaction: bytes, locked, settings, addedBytes: bytes.length - before, size: bytes.length, sizeLimit: limit };
 }
 function mergeLocks(locks) {
   const seen = /* @__PURE__ */ new Set();
   const apps = [];
+  const settings = [];
+  const checks = /* @__PURE__ */ new Set();
   let notBeforeSlot;
   let notAfter;
   for (const l of locks) {
@@ -2548,13 +3010,42 @@ function mergeLocks(locks) {
       notAfter = Math.min(notAfter ?? Infinity, l.notAfter);
     if (l.slot === void 0 && l.authority === void 0)
       throw new Error("a lock must check the code or the key");
+    for (const s of l.settings ?? []) {
+      const key = `${s.account}:${s.spans.map((x) => `${x.at}=${toHex(x.data)}`).join()}`;
+      if (!checks.has(key))
+        settings.push(s);
+      checks.add(key);
+    }
     const id = `${l.program}:${l.slot}:${l.authority}`;
     if (!seen.has(id)) {
       seen.add(id);
       apps.push(l);
     }
   }
-  return { apps, notBeforeSlot, notAfter };
+  return { apps, settings, notBeforeSlot, notAfter };
+}
+function pullFromTable(tx, account, tables) {
+  if (tx.accounts.includes(account))
+    return tx;
+  const fixed = tx.accounts.length;
+  let at = fixed;
+  for (const kind of ["writable", "readonly"])
+    for (const [n, l] of tx.lookups.entries())
+      for (const [i, index] of l[kind].entries()) {
+        const old = at++;
+        if (tables[l.table]?.[index] !== account)
+          continue;
+        const place = kind === "writable" ? fixed - tx.readonlyOthers : fixed;
+        const move = (x) => x === old ? place : x >= place && x < old ? x + 1 : x;
+        return {
+          ...tx,
+          accounts: [...tx.accounts.slice(0, place), account, ...tx.accounts.slice(place)],
+          readonlyOthers: tx.readonlyOthers + (kind === "readonly" ? 1 : 0),
+          instructions: tx.instructions.map((x) => ({ program: move(x.program), accounts: x.accounts.map(move), data: x.data })),
+          lookups: tx.lookups.map((x, k) => k === n ? { ...x, [kind]: x[kind].filter((_, j) => j !== i) } : x).filter((x) => x.writable.length + x.readonly.length > 0)
+        };
+      }
+  return tx;
 }
 function appendReadonly(tx, wanted) {
   const add2 = [...new Set(wanted)].filter((a) => !tx.accounts.includes(a));
@@ -2661,21 +3152,21 @@ var Rpc = class {
     throw last instanceof Error ? last : new RpcError("no node answered");
   }
   async ask(url, method, params) {
-    const list = method === "getMultipleAccounts" && Array.isArray(params[0]) ? params[0] : null;
+    const list2 = method === "getMultipleAccounts" && Array.isArray(params[0]) ? params[0] : null;
     const most = this.most.get(url);
-    if (!list || !most || list.length <= most)
+    if (!list2 || !most || list2.length <= most)
       try {
         return await this.once(url, method, params);
       } catch (e) {
-        const n = list && e instanceof RpcError ? Number(/maximum of (\d{1,3}) accounts/i.exec(e.message)?.[1]) : 0;
-        if (!n || n >= list.length)
+        const n = list2 && e instanceof RpcError ? Number(/maximum of (\d{1,3}) accounts/i.exec(e.message)?.[1]) : 0;
+        if (!n || n >= list2.length)
           throw e;
         this.most.set(url, n);
         return this.ask(url, method, params);
       }
     const parts = [];
-    for (let i = 0; i < list.length; i += most)
-      parts.push(list.slice(i, i + most));
+    for (let i = 0; i < list2.length; i += most)
+      parts.push(list2.slice(i, i + most));
     const answers = await Promise.all(parts.map((p) => this.once(url, method, [p, ...params.slice(1)])));
     return { ...answers[0], value: answers.flatMap((a) => a.value) };
   }
@@ -2795,30 +3286,32 @@ async function loadTables(rpc, tx) {
     const data2 = fromBase64(raw.data[0]);
     if (data2.length < 56 || view(data2).getUint32(0, true) !== 1)
       return;
-    const list = [];
+    const list2 = [];
     for (let at = 56; at + 32 <= data2.length; at += 32)
-      list.push(base58encode(data2.subarray(at, at + 32)));
-    out[name] = list;
+      list2.push(base58encode(data2.subarray(at, at + 32)));
+    out[name] = list2;
   });
   return out;
 }
-async function reachableApps(rpc, tx, tables) {
-  const { accounts, missingTables } = allAccounts(tx, tables ?? await loadTables(rpc, tx));
+async function look(rpc, tx, tables) {
+  const { accounts, missingTables } = allAccounts(tx, tables);
   if (missingTables.length)
     throw new AppError("A lookup table of this transaction could not be read.");
   const direct = new Set(tx.instructions.map((i) => accounts[i.program]));
-  const list = [...new Set(accounts)];
-  const infos = await getAccounts(rpc, list, { offset: 0, length: 0 });
-  return list.flatMap((program, i) => {
+  const list2 = [...new Set(accounts)];
+  const infos = await getAccounts(rpc, list2, { offset: 0, length: 8 });
+  const apps = list2.flatMap((program, i) => {
     const kind = kindOf(infos[i] ?? null);
     return kind === "not-an-app" ? [] : [{ program, kind, direct: direct.has(program) }];
   });
+  const starts = list2.flatMap((address, i) => infos[i] ? [{ address, owner: infos[i].owner, tag: tagOf(fromBase64(infos[i].data[0])) }] : []);
+  return { apps, starts };
 }
 async function checkTransaction(rpc, tx, approvals, options = {}) {
   const tables = await loadTables(rpc, tx);
   const listed = new Set(allAccounts(tx, tables).accounts);
   const mine = approvals.filter((a) => listed.has(a.program));
-  const reachable = await reachableApps(rpc, tx, tables);
+  const { apps: reachable, starts } = await look(rpc, tx, tables);
   for (const a of mine)
     if (!reachable.some((r) => r.program === a.program && r.kind === "upgradeable")) {
       const i = reachable.findIndex((r) => r.program === a.program);
@@ -2829,14 +3322,21 @@ async function checkTransaction(rpc, tx, approvals, options = {}) {
         reachable.push(entry);
     }
   const upgradeable = reachable.filter((r) => r.kind === "upgradeable").map((r) => r.program);
-  const [states, slot] = await Promise.all([readStates(rpc, upgradeable), rpc.call("getSlot", [{ commitment: "confirmed" }])]);
+  const [states, slot, settings] = await Promise.all([readStates(rpc, upgradeable), rpc.call("getSlot", [{ commitment: "confirmed" }]), compareAllSettings(rpc, mine, listed)]);
   const clock = { slot, ...options.time !== void 0 ? { time: options.time } : {}, ...options.slotMs !== void 0 ? { slotMs: options.slotMs } : {} };
   const apps = reachable.flatMap((r) => {
     const state = states.get(r.program);
     const own = mine.filter((a) => a.program === r.program);
     if (!own.length)
       return [{ ...r, ...state?.slot && state.authority === null ? { kind: "permanent" } : {}, ...state ? { state } : {} }];
-    return own.map((approval) => ({ ...r, state, approval, status: compareApproval(approval, state, clock) }));
+    return own.map((approval) => {
+      const found = settings.get(approval);
+      const types = approval.settings?.types ?? [];
+      const known = new Set(approval.settings?.accounts.map((a) => a.address));
+      const fresh = starts.flatMap((s) => s.owner === r.program && !known.has(s.address) ? types.filter((t) => t.tag === s.tag).map((t) => ({ account: s.address, of: t.name })) : []);
+      const full = { ...state, ...found ? { settings: { changes: found.changes, fresh } } : {} };
+      return { ...r, state: full, approval, status: compareApproval(approval, full, clock) };
+    });
   });
   return {
     apps,
@@ -2847,11 +3347,43 @@ async function checkTransaction(rpc, tx, approvals, options = {}) {
     slot
   };
 }
+async function compareAllSettings(rpc, approvals, only2) {
+  const out = /* @__PURE__ */ new Map();
+  const wanted = approvals.flatMap((a) => a.settings ? a.settings.accounts.filter((s) => !only2 || only2.has(s.address)).map((s) => ({ approval: a, account: s, type: a.settings.types[s.type] })) : []);
+  for (const a of approvals)
+    if (a.settings)
+      out.set(a, { changes: [], fresh: [] });
+  if (!wanted.length)
+    return out;
+  const now2 = await getAccounts(rpc, wanted.map((w) => w.account.address));
+  wanted.forEach((w, i) => {
+    const raw = now2[i];
+    const spans = raw && raw.owner === w.approval.program ? readSpans(w.type, fromBase64(raw.data[0])) : null;
+    out.get(w.approval).changes.push(...compareSettings(w.type, w.account.address, fromBase64(w.account.data), spans));
+  });
+  return out;
+}
+async function readSettings(rpc, program, map) {
+  const types = map.types.map(parseSettingsType);
+  const list2 = map.accounts.filter((a) => isAddress(a.address) && types[a.type]).slice(0, MAX_SETTING_ACCOUNTS);
+  if (!list2.length)
+    return null;
+  const now2 = await getAccounts(rpc, list2.map((a) => a.address));
+  const accounts = list2.flatMap((a, i) => {
+    const raw = now2[i];
+    if (!raw || raw.owner !== program)
+      return [];
+    const bytes = fromBase64(raw.data[0]);
+    const data2 = hasTag(types[a.type], bytes) ? copyOf(types[a.type], bytes) : null;
+    return data2 === null ? [] : [{ address: a.address, type: a.type, data: data2 }];
+  });
+  return accounts.length ? { types, accounts } : null;
+}
 async function measureSlotMs(rpc) {
   try {
-    const list = await rpc.call("getRecentPerformanceSamples", [10]);
-    const slots = list.reduce((n, s) => n + s.numSlots, 0);
-    return slots ? list.reduce((n, s) => n + s.samplePeriodSecs, 0) * 1e3 / slots : void 0;
+    const list2 = await rpc.call("getRecentPerformanceSamples", [10]);
+    const slots = list2.reduce((n, s) => n + s.numSlots, 0);
+    return slots ? list2.reduce((n, s) => n + s.samplePeriodSecs, 0) * 1e3 / slots : void 0;
   } catch {
     return void 0;
   }
@@ -2873,6 +3405,10 @@ function readStop(error, tx, locks) {
   if (check2.kind === "clockTime")
     return { program: null, reason: "time-limit" };
   const account = tx.accounts[ix.accounts[0] ?? -1];
+  if (check2.kind === "account") {
+    const app = locks.find((l) => l.settings?.some((s) => s.account === account));
+    return app ? { program: app.program, reason: "settings", account } : null;
+  }
   const lock = locks.find((l) => programDataAddress(l.program) === account);
   return { program: lock?.program ?? null, reason: check2.slot === void 0 || part === 1 ? "key" : "code" };
 }
@@ -3060,6 +3596,8 @@ function compareLockFiles(before, after) {
         out.push({ ...base, kind: "rule" });
       if (a.expiresAt !== b.expiresAt)
         out.push({ ...base, kind: "time-limit" });
+      if (JSON.stringify(a.settings) !== JSON.stringify(b.settings))
+        out.push({ ...base, kind: "settings" });
       if (a.name !== b.name || a.approvedAt !== b.approvedAt)
         out.push({ ...base, kind: "label" });
     }
@@ -3075,7 +3613,7 @@ function defaultNodes(api = API_ADDRESS) {
   return page ? [PUBLIC_NODES[1], `${api.replace(/\/+$/, "")}/v1/node`] : PUBLIC_NODES;
 }
 
-// ../packages/sdk/dist/chunk-2AJ6NINP.js
+// ../packages/sdk/dist/chunk-2WY76FIK.js
 var ApiError = class extends Error {
   constructor(message, status, code) {
     super(message);
@@ -3107,6 +3645,8 @@ var ClavisApi = class {
   }
   status = () => this.get("/v1/status");
   app = (program) => this.get(`/v1/apps/${encodeURIComponent(program)}`);
+  /** Where the settings of an app are, and what the engine read there last. */
+  settings = (program) => this.get(`/v1/apps/${encodeURIComponent(program)}/settings`);
   apps = async (programs) => {
     const out = [];
     for (let i = 0; i < programs.length; i += 100) out.push(...(await this.get(`/v1/apps?ids=${programs.slice(i, i + 100).map(encodeURIComponent).join(",")}`)).apps);
@@ -3242,14 +3782,19 @@ function openTransaction(tx) {
   throw new TypeError("This is not a Solana transaction. Give the bytes, a web3.js transaction or a compiled kit transaction.");
 }
 function memoryStore(approvals = []) {
-  let list = approvals.map(parseApproval);
-  return { read: () => list, write: (next) => void (list = next) };
+  let list2 = approvals.map(parseApproval);
+  return { read: () => list2, write: (next) => void (list2 = next) };
 }
 var short = (a) => `${a.slice(0, 4)}...${a.slice(-4)}`;
 var MESSAGE = {
   "already-signed": "Somebody signed this transaction already, so nothing can be added to it.",
   "nothing-to-lock": "No app in this transaction can be changed, or none of them is approved, so there is nothing to lock."
 };
+function describeSetting(c) {
+  if (!c.name) return c.to === null ? `${c.of} is gone` : `${c.of} is different`;
+  const say = (v) => c.type === "pubkey" && v && v.length > 20 && !settingText(c, v).includes(" ") && settingText(c, v) !== "nobody" ? short(v) : settingText(c, v);
+  return `${settingLabel(c.name)} was ${say(c.from)}, now ${say(c.to)}`;
+}
 function describeStatus(s) {
   switch (s.status) {
     case "same":
@@ -3264,6 +3809,8 @@ function describeStatus(s) {
       return s.now === null ? "The upgrade key was removed since you approved the app." : "The upgrade key moved since you approved the app.";
     case "expired":
       return "Your approval has run out.";
+    case "settings":
+      return s.changes.length ? `A setting changed since you approved it: ${s.changes.slice(0, 3).map(describeSetting).join("; ")}${s.changes.length > 3 ? ` and ${s.changes.length - 3} more` : ""}.` : "This transaction uses settings of the app that you have not approved.";
     case "closed":
       return "The app was closed.";
   }
@@ -3298,18 +3845,37 @@ var Clavis = class {
   /**
    * Approves an app as it is right now. Call this only after a person has said yes.
    * Pass what they were shown as `seen`. If the app changed since then, this fails.
+   * With `settings: true` its fees, limits, admin keys and price feeds are approved too, where they can be read. Left out, an app whose
+   * settings were approved before keeps that.
    */
   async approve(program, options = {}) {
     const app = await this.look(program);
     if (options.seen && (options.seen.slot !== app.slot || options.seen.codeHash !== app.codeHash)) throw new Error("The app changed after it was shown. Look at it again before you approve it.");
-    const approval = makeApproval(app, options);
+    const { settings, ...rest } = options;
+    const had = (await this.approvals()).find((a) => a.program === program)?.settings;
+    const approval = makeApproval(app, { ...rest, settings: settings === true || settings === void 0 && had ? await this.settings(program) : settings || null });
     await this.store.write([...(await this.approvals()).filter((a) => a.program !== program), approval]);
     return approval;
   }
+  /**
+   * The settings of an app as they are right now, ready for an approval. The engine says where they are, the values come from your
+   * node. null when the app has none that can be read. Fails when the engine does not answer, or when it
+   * is still reading an app it never saw after `waitSeconds`.
+   */
+  async settings(program, options = {}) {
+    const end = Date.now() + (options.waitSeconds ?? 20) * 1e3;
+    for (; ; ) {
+      const map = await this.api.settings(program);
+      if (map.state === "ready") return readSettings(this.rpc, program, map);
+      if (map.state === "none") return null;
+      if (Date.now() + 2e3 > end) throw new Error("The settings of this app are still being read. Try again in a minute.");
+      await new Promise((r) => setTimeout(r, 2e3));
+    }
+  }
   async remove(program) {
-    const list = await this.approvals();
-    const next = list.filter((a) => a.program !== program);
-    if (next.length === list.length) return false;
+    const list2 = await this.approvals();
+    const next = list2.filter((a) => a.program !== program);
+    if (next.length === list2.length) return false;
     await this.store.write(next);
     return true;
   }
@@ -3334,20 +3900,21 @@ var Clavis = class {
   }
   /** Compares every approval with the chain. */
   async check() {
-    const list = await this.all();
-    if (!list.length) return [];
-    const [states, slot, slotMs] = await Promise.all([readStates(this.rpc, [...new Set(list.map((a) => a.program))]), this.rpc.call("getSlot", [{ commitment: "confirmed" }]), this.speed(list)]);
-    return list.map((approval) => {
-      const state = states.get(approval.program);
+    const list2 = await this.all();
+    if (!list2.length) return [];
+    const [states, slot, slotMs, settings] = await Promise.all([readStates(this.rpc, [...new Set(list2.map((a) => a.program))]), this.rpc.call("getSlot", [{ commitment: "confirmed" }]), this.speed(list2), compareAllSettings(this.rpc, list2)]);
+    return list2.map((approval) => {
+      const found = settings.get(approval);
+      const state = { ...states.get(approval.program), ...found ? { settings: found } : {} };
       const status = compareApproval(approval, state, { slot, ...slotMs ? { slotMs } : {} });
       return { approval, state, status, message: describeStatus(status) };
     });
   }
   /** Lists every app a transaction can reach and compares them with the approvals. Changes nothing. */
   async inspect(transaction) {
-    const list = await this.all();
-    const slotMs = await this.speed(list);
-    return checkTransaction(this.rpc, parseTransaction(openTransaction(transaction).bytes), list, slotMs ? { slotMs } : {});
+    const list2 = await this.all();
+    const slotMs = await this.speed(list2);
+    return checkTransaction(this.rpc, parseTransaction(openTransaction(transaction).bytes), list2, slotMs ? { slotMs } : {});
   }
   /**
    * Adds the lock to a transaction that is not signed yet. The answer is either a transaction with every check in it, in the
@@ -3361,9 +3928,9 @@ var Clavis = class {
     } catch (e) {
       return { ok: false, code: "unreadable", message: `This transaction could not be read: ${e instanceof Error ? e.message : "unknown form"}.`, report: null };
     }
-    const list = await this.all();
-    const slotMs = await this.speed(list);
-    const report = await checkTransaction(this.rpc, tx, list, slotMs ? { slotMs } : {});
+    const list2 = await this.all();
+    const slotMs = await this.speed(list2);
+    const report = await checkTransaction(this.rpc, tx, list2, slotMs ? { slotMs } : {});
     if (report.stopped.length)
       return { ok: false, code: "changed", apps: report.stopped, message: report.stopped.map((a) => `${a.approval.name ?? short(a.program)}: ${describeStatus(a.status)}`).join(" "), report };
     if (report.unapproved.length && options.unapproved !== "allow")
@@ -3374,18 +3941,26 @@ var Clavis = class {
       const wider = convertToV1(tx, report.tables);
       if (wider) r = lockTransaction(wider, locks);
     }
-    if (r.ok) return { ok: true, transaction: opened.back(r.transaction), locked: r.locked, notLocked: report.unapproved, addedBytes: r.addedBytes, size: r.size, sizeLimit: r.sizeLimit, report };
+    let leftOut = false;
+    if (!r.ok && (r.code === "too-big" || r.code === "too-many") && options.settings === "code-only" && locks.some((l) => l.settings)) {
+      const code = lockTransaction(opened.bytes, locks.map(({ settings: _, ...l }) => l), { tables: report.tables });
+      if (code.ok) {
+        r = code;
+        leftOut = true;
+      }
+    }
+    if (r.ok) return { ok: true, transaction: opened.back(r.transaction), locked: r.locked, notLocked: report.unapproved, settings: { locked: r.settings, leftOut }, addedBytes: r.addedBytes, size: r.size, sizeLimit: r.sizeLimit, report };
     const message = r.code === "too-big" ? `The lock needs ${r.missingBytes} bytes more than this transaction has room for.` : r.code === "too-many" ? `The lock would need more than ${r.limit} ${r.what}.` : r.code === "unreadable" ? `This transaction could not be read: ${r.reason}.` : MESSAGE[r.code];
     return { ok: false, code: r.code, message, report };
   }
   /** After a transaction failed: was it the lock, and which rule? Any other failure gives null. */
   async whyStopped(error, transaction) {
-    const list = await this.all();
+    const list2 = await this.all();
     const tx = parseTransaction(openTransaction(transaction).bytes);
-    const stop = readStop(error, tx, list.map((a) => lockFor(a)));
+    const stop = readStop(error, tx, list2.map((a) => lockFor(a)));
     if (!stop) return null;
-    const name = stop.program ? list.find((a) => a.program === stop.program)?.name ?? short(stop.program) : "an app";
-    const text = { code: `The lock stopped this transaction. ${name} runs other code than you approved.`, key: `The lock stopped this transaction. The upgrade key of ${name} is not the one you approved.`, wait: "The lock stopped this transaction. The new code has not been live as long as you asked for.", "time-limit": "The lock stopped this transaction. An approval has run out." };
+    const name = stop.program ? list2.find((a) => a.program === stop.program)?.name ?? short(stop.program) : "an app";
+    const text = { code: `The lock stopped this transaction. ${name} runs other code than you approved.`, settings: `The lock stopped this transaction. A setting of ${name} is not the one you approved.`, key: `The lock stopped this transaction. The upgrade key of ${name} is not the one you approved.`, wait: "The lock stopped this transaction. The new code has not been live as long as you asked for.", "time-limit": "The lock stopped this transaction. An approval has run out." };
     return { ...stop, message: text[stop.reason] };
   }
 };
@@ -3400,7 +3975,7 @@ function changeLine(c) {
   const a = c.after;
   switch (c.kind) {
     case "added":
-      return `New approval, deploy slot ${a.slot}, key held by ${holder(a.authority)}`;
+      return `New approval, deploy slot ${a.slot}, key held by ${holder(a.authority)}, settings: ${settingsLine(a)}`;
     case "removed":
       return `Approval removed, it was deploy slot ${b.slot}`;
     case "version":
@@ -3409,12 +3984,18 @@ function changeLine(c) {
       return `Approved upgrade key: ${holder(b.authority)} becomes ${holder(a.authority)}`;
     case "rule":
       return `Rule: ${ruleText(b)} becomes ${ruleText(a)}`;
+    case "settings":
+      return `Approved settings: ${settingsLine(b)} become ${settingsLine(a)}`;
     case "time-limit":
       return `Time limit: ${b.expiresAt ? day(b.expiresAt) : "none"} becomes ${a.expiresAt ? day(a.expiresAt) : "none"}`;
     case "label":
       return "Name or approval date";
   }
 }
+var settingsLine = (a) => {
+  const n = a.settings?.accounts.reduce((sum, x) => sum + a.settings.types[x.type].fields.length, 0) ?? 0;
+  return n ? `${n} ${n === 1 ? "value" : "values"} in ${a.settings.accounts.length} ${a.settings.accounts.length === 1 ? "account" : "accounts"}` : "none";
+};
 var ruleText = (a) => `${a.rule.code === "exact" ? "only this version" : a.rule.code === "wait" ? `newer code after ${a.rule.waitSeconds} seconds` : "any version"}${a.rule.key ? ", same key" : ""}`;
 async function check(input2, fetcher) {
   const out = { ok: false, failed: true, changedApps: [], changes: [], notes: [], summary: "" };
@@ -3464,7 +4045,7 @@ ${plain(message)}
   out.summary = [
     "## Clavis",
     "",
-    bad.length ? `${bad.length} of ${states.length} apps no longer run the code you approved.` : `Every app in ${plain(input2.file)} runs the code you approved.`,
+    bad.length ? `${bad.length} of ${states.length} apps are not what you approved.` : `Every app in ${plain(input2.file)} is what you approved.`,
     "",
     ...rows.length ? ["| | App | |", "|---|---|---|", ...rows, ""] : [],
     ...old ? out.changes.length ? ["### Approvals this pull request changes", "", "Look at each one as closely as at code. An approval decides what your transactions may run.", "", "| App | Change |", "|---|---|", ...out.changes.map((c) => `| ${label(c)} | ${changeLine(c)} |`), ""] : ["This pull request changes no approvals.", ""] : []

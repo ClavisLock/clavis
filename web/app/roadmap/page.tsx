@@ -5,7 +5,7 @@ import { MARK } from '@/components/Logo'
 import { GITHUB, X } from '@/lib/config'
 import { STEPS, TODAY } from '@/lib/roadmap'
 
-const about = 'What Clavis builds next, from a lock for settings to one open lock for every wallet on Solana.'
+const about = 'What Clavis built and what comes next, up to one open lock for every wallet on Solana.'
 export const metadata: Metadata = { title: 'Roadmap', description: about, openGraph: { title: 'The Clavis roadmap.', description: about } }
 
 /** How deep the key is cut at each step, in pixels from its back. */
@@ -14,7 +14,7 @@ const CUTS = [62, 80, 54, 72, 52, 84, 58, 76, 54, 66]
 export default function Page() {
   return (
     <>
-      <PageHead label="Roadmap" title={<>One key, <em>cut step by step.</em></>} lead="Clavis started with one idea. Your wallet should only run the code you approved. That lock works today, and this is what we build around it." />
+      <PageHead label="Roadmap" title={<>One key, <em>cut step by step.</em></>} lead="Clavis started with one idea. Your wallet should only run the code you approved. That lock works today, and so does the one for settings. This is what we build around them." />
       <section className="band tight rm">
         <div className="wrap">
           <div className="rm-row now">
@@ -24,9 +24,9 @@ export default function Page() {
           </div>
           <ol>
             {STEPS.map((s, i) => (
-              <li key={s.id} id={s.id} className="rm-row" style={{ '--cut': `${CUTS[i]}px` } as React.CSSProperties}>
+              <li key={s.id} id={s.id} className={`rm-row${s.done ? ' done' : ''}`} style={{ '--cut': `${CUTS[i]}px` } as React.CSSProperties}>
                 <div className="rm-key" aria-hidden="true"><i className="blade" /><span className="pin" data-r=""><i /><i /></span></div>
-                <div className="rm-t" data-r=""><h2 className="h2s">{s.name}</h2><p className="mut">{s.why}</p></div>
+                <div className="rm-t" data-r="">{s.done ? <p className="label rm-done">Works today</p> : STEPS[i - 1]?.done && <p className="label">Next</p>}<h2 className="h2s">{s.done ? <Link href={s.done}>{s.name}</Link> : s.name}</h2><p className="mut">{s.why}</p></div>
                 <ul className="rm-p" data-r="">{s.parts.map(([title, text]) => <li key={title}><h3>{title}</h3><p>{text}</p></li>)}</ul>
               </li>
             ))}

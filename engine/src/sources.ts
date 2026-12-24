@@ -85,7 +85,8 @@ export function readMetadata(data: Uint8Array): Uint8Array | null {
   return data.subarray(96, 96 + length)
 }
 
-export async function readInterface(db: Db, node: SolanaNode, program: string, slot: number, priority = 2): Promise<IdlSummary | null> {
+/** The interface file as it is on chain, still packed. */
+export async function packedInterface(node: SolanaNode, program: string, priority = 2): Promise<Uint8Array | null> {
   const [meta, anchor] = [metadataAddress(program, 'idl'), anchorIdlAddress(program)]
   const r = await node.call<{ value: ({ data: [string, string]; owner: string } | null)[] }>('getMultipleAccounts', [[meta, anchor], { encoding: 'base64' }], priority)
   let packed: Uint8Array | null = null
@@ -99,6 +100,11 @@ export async function readInterface(db: Db, node: SolanaNode, program: string, s
       if (n > 0 && 44 + n <= d.length) packed = d.subarray(44, 44 + n)
     }
   }
+  return packed
+}
+
+export async function readInterface(db: Db, node: SolanaNode, program: string, slot: number, priority = 2): Promise<IdlSummary | null> {
+  const packed = await packedInterface(node, program, priority)
   if (!packed) return null
   const idl = readIdl(packed)
   if (!idl) return null

@@ -8,6 +8,7 @@ from typing import Any, Optional
 
 from ._bytes import COMPUTE_BUDGET, LIGHTHOUSE, address_bytes, program_data_address
 from .approvals import Approval, AppState, slots_for_wait
+from .settings import account_check, checks_for
 from .transaction import SIZE_LIMIT, Instruction, Transaction, parse_transaction, serialize_transaction
 
 UNSET: Any = object()
@@ -24,6 +25,8 @@ class AppLock:
     not_before_slot: Optional[int] = None
     not_after: Optional[int] = None
     size: Optional[int] = None
+    #: (account, [(place, bytes)]): settings that must be the approved ones. Only accounts the transaction uses are checked
+    settings: tuple = ()
 
 
 class LockError(Exception):
@@ -44,7 +47,7 @@ def lock_for(a: Approval, state: Optional[AppState] = None, slot_ms: Optional[fl
     if a.rule.code == "wait" and state and state.slot and state.slot > a.slot:
         slot = state.slot
         not_before = state.slot + slots_for_wait(a.rule.wait_seconds or 0, slot_ms)
-    return AppLock(a.program, slot, a.authority if a.rule.key else UNSET, not_before, a.expires_at, state.size if state else None)
+    return AppLock(a.program, slot, a.authority if a.rule.key else UNSET, not_before, a.expires_at, state.size if state else None, tuple(checks_for(a.settings)) if a.settings else ())
 
 
 def program_data_check(slot: Optional[int], authority: Any) -> bytes:
@@ -58,18 +61,29 @@ def program_data_check(slot: Optional[int], authority: Any) -> bytes:
     return b"\x0d\0" + parts[0] if len(parts) == 1 else b"\x0e\0" + bytes([len(parts)]) + b"".join(parts)
 
 
-def _account_at(tx: Transaction, i: int, tables: dict[str, list[str]]) -> Optional[str]:
-    if i < len(tx.accounts):
-        return tx.accounts[i]
-    i -= len(tx.accounts)
+def _pull_from_table(tx: Transaction, account: str, tables: dict[str, list[str]]) -> None:
+    """Moves one account out of a lookup table into the transaction itself, so the app reads exactly the account that is checked."""
+    if account in tx.accounts:
+        return
+    fixed = old = len(tx.accounts)
     for kind in ("writable", "readonly"):
         for t in tx.lookups:
             part = getattr(t, kind)
-            if i < len(part):
+            for i, index in enumerate(part):
                 content = tables.get(t.table, [])
-                return content[part[i]] if part[i] < len(content) else None
-            i -= len(part)
-    return None
+                if index >= len(content) or content[index] != account:
+                    old += 1
+                    continue
+                place = fixed - tx.readonly_others if kind == "writable" else fixed
+                # everything from its new place up to its old one moves back by one
+                move = lambda x: place if x == old else x + 1 if place <= x < old else x  # noqa: E731
+                for ins in tx.instructions:
+                    ins.program, ins.accounts = move(ins.program), [move(x) for x in ins.accounts]
+                tx.accounts.insert(place, account)
+                tx.readonly_others += kind == "readonly"
+                setattr(t, kind, part[:i] + part[i + 1 :])
+                tx.lookups = [x for x in tx.lookups if x.writable or x.readonly]
+                return
 
 
 def lock_transaction(raw: bytes, locks: list[AppLock], tables: Optional[dict[str, list[str]]] = None) -> bytes:
@@ -92,16 +106,32 @@ def lock_transaction(raw: bytes, locks: list[AppLock], tables: Optional[dict[str
     if after:
         wanted.append((None, b"\x0f\0\x04" + struct.pack("<q", min(after)) + b"\x05"))
 
+    # Settings are read by the app from accounts of this transaction. One that is not in it cannot matter to it.
+    known = tables or {}
+    inside = set(tx.accounts) | {known[t.table][i] for t in tx.lookups for i in [*t.writable, *t.readonly] if i < len(known.get(t.table, []))}
+    settings: list[str] = []
+    done = set()
+    for k in locks:
+        for account, spans in k.settings:
+            key = (account, tuple(spans))
+            if account in inside and key not in done:
+                done.add(key)
+                settings.append(account)
+                wanted += [(account, d) for d in account_check(list(spans))]
+    settings = list(dict.fromkeys(settings))
+
     there = [i for i in tx.instructions if tx.accounts[i.program] == LIGHTHOUSE]
-    missing = [(a, d) for a, d in wanted if not any(i.data == d and (a is None or (len(i.accounts) == 1 and _account_at(tx, i.accounts[0], tables or {}) == a)) for i in there)]
+    missing = [(a, d) for a, d in wanted if not any(i.data == d and (a is None or (len(i.accounts) == 1 and i.accounts[0] < len(tx.accounts) and tx.accounts[i.accounts[0]] == a)) for i in there)]
     if not missing:
         return bytes(raw)
     if tx.signed:
         raise LockError("already-signed", "Somebody signed this transaction already, so nothing can be added to it.")
 
     new = copy.deepcopy(tx)
-    add = [a for a in dict.fromkeys([LIGHTHOUSE, *(a for a, _ in missing if a)]) if a not in tx.accounts]
-    old = len(tx.accounts)
+    for account in settings:
+        _pull_from_table(new, account, known)
+    add = [a for a in dict.fromkeys([LIGHTHOUSE, *(a for a, _ in missing if a)]) if a not in new.accounts]
+    old = len(new.accounts)
     new.accounts += add
     new.readonly_others += len(add)
     for i in new.instructions:
@@ -110,7 +140,8 @@ def lock_transaction(raw: bytes, locks: list[AppLock], tables: Optional[dict[str
     new.instructions += [Instruction(where, [new.accounts.index(a)] if a else [], d) for a, d in missing]
 
     clocks = sum(1 for a, _ in missing if a is None)
-    _raise_limits(new, (len(missing) - clocks) * 2500 + clocks * 1500, sum((k.size if k.size is not None else 10_485_760) + 128 for k in apps) + 500_000)
+    values = sum(1 for a, _ in missing if a in settings)
+    _raise_limits(new, (len(missing) - clocks - values) * 2500 + clocks * 1500 + values * 4000, sum((k.size if k.size is not None else 10_485_760) + 128 for k in apps) + 500_000)
     if len(new.accounts) + sum(len(t.writable) + len(t.readonly) for t in new.lookups) > MAX_ACCOUNTS:
         raise LockError("too-many", f"The lock would need more than {MAX_ACCOUNTS} accounts.", what="accounts")
     if len(new.instructions) > MAX_INSTRUCTIONS:

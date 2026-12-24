@@ -38,5 +38,5 @@ else console.log(locked.message)
 ## What it does not do
 
 - It cannot add anything to a transaction the app has signed before your wallet sees it. The extension tells you when that is the case.
-- It locks code. Prices, pools and settings can still change without new code.
+- It locks code, and [settings](/docs/settings) where they can be read. Prices and pools still change all the time.
 - It does not say whether an app is good. It makes sure you run the code you decided on.

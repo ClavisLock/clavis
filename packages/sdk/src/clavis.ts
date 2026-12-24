@@ -1,5 +1,5 @@
 import {
-  type AppCode, type Approval, type AppStatus, type AppState, type CheckedApp, checkTransaction, compareApproval, convertToV1, lockFor, type LockResult, type LockRule, type LockStop, lockTransaction, makeApproval, measureSlotMs,
+  type AppCode, type Approval, type ApprovedSettings, compareAllSettings, readSettings, settingLabel, settingText, type SettingChange, type AppStatus, type AppState, type CheckedApp, checkTransaction, compareApproval, convertToV1, lockFor, type LockResult, type LockRule, type LockStop, lockTransaction, makeApproval, measureSlotMs,
   parseApproval, parseTransaction, defaultNodes, readCode, readCodeFromTwo, readStates, readStop, Rpc, type TeamPin, type TransactionReport, verifyTeam,
 } from '@clavis/core'
 import { ClavisApi } from './api.js'
@@ -33,10 +33,15 @@ export interface LockChoice {
   unapproved?: 'refuse' | 'allow'
   /** Turn the transaction into version 1, which has more room, when the lock does not fit. Your wallet has to support it. */
   allowV1?: boolean
+  /**
+   * What to do when the lock on the code fits but the one on the settings does not. `refuse`: no transaction. `code-only`: lock the code
+   * and say so in `settings`. The settings were compared right before in both cases.
+   */
+  settings?: 'refuse' | 'code-only'
 }
 
 export type LockOutcome<T> =
-  | { ok: true; transaction: T; locked: string[]; notLocked: string[]; addedBytes: number; size: number; sizeLimit: number; report: TransactionReport }
+  | { ok: true; transaction: T; locked: string[]; notLocked: string[]; /** Settings accounts the transaction checks, and whether some had to be left out. */ settings: { locked: string[]; leftOut: boolean }; addedBytes: number; size: number; sizeLimit: number; report: TransactionReport }
   /** The transaction can reach apps that nobody approved. */
   | { ok: false; code: 'not-approved'; apps: string[]; message: string; report: TransactionReport }
   /** An approved app is not the one that was approved any more. The transaction would fail. */
@@ -48,6 +53,13 @@ const MESSAGE = {
   'already-signed': 'Somebody signed this transaction already, so nothing can be added to it.',
   'nothing-to-lock': 'No app in this transaction can be changed, or none of them is approved, so there is nothing to lock.',
 } as const
+
+/** One changed setting in words: "trade fee was 0.3%, now 5%". */
+export function describeSetting(c: SettingChange): string {
+  if (!c.name) return c.to === null ? `${c.of} is gone` : `${c.of} is different`
+  const say = (v: string | null) => (c.type === 'pubkey' && v && v.length > 20 && !settingText(c, v).includes(' ') && settingText(c, v) !== 'nobody' ? short(v) : settingText(c, v))
+  return `${settingLabel(c.name)} was ${say(c.from)}, now ${say(c.to)}`
+}
 
 export function describeStatus(s: AppStatus): string {
   switch (s.status) {
@@ -63,6 +75,8 @@ export function describeStatus(s: AppStatus): string {
       return s.now === null ? 'The upgrade key was removed since you approved the app.' : 'The upgrade key moved since you approved the app.'
     case 'expired':
       return 'Your approval has run out.'
+    case 'settings':
+      return s.changes.length ? `A setting changed since you approved it: ${s.changes.slice(0, 3).map(describeSetting).join('; ')}${s.changes.length > 3 ? ` and ${s.changes.length - 3} more` : ''}.` : 'This transaction uses settings of the app that you have not approved.'
     case 'closed':
       return 'The app was closed.'
   }
@@ -102,13 +116,33 @@ export class Clavis {
   /**
    * Approves an app as it is right now. Call this only after a person has said yes.
    * Pass what they were shown as `seen`. If the app changed since then, this fails.
+   * With `settings: true` its fees, limits, admin keys and price feeds are approved too, where they can be read. Left out, an app whose
+   * settings were approved before keeps that.
    */
-  async approve(program: string, options: { rule?: LockRule; expiresAt?: number; name?: string; seen?: { slot: number; codeHash: string } } = {}): Promise<Approval> {
+  async approve(program: string, options: { rule?: LockRule; expiresAt?: number; name?: string; seen?: { slot: number; codeHash: string }; settings?: boolean | ApprovedSettings | null } = {}): Promise<Approval> {
     const app = await this.look(program)
     if (options.seen && (options.seen.slot !== app.slot || options.seen.codeHash !== app.codeHash)) throw new Error('The app changed after it was shown. Look at it again before you approve it.')
-    const approval = makeApproval(app, options)
+    const { settings, ...rest } = options
+    const had = (await this.approvals()).find(a => a.program === program)?.settings
+    const approval = makeApproval(app, { ...rest, settings: settings === true || (settings === undefined && had) ? await this.settings(program) : settings || null })
     await this.store.write([...(await this.approvals()).filter(a => a.program !== program), approval])
     return approval
+  }
+
+  /**
+   * The settings of an app as they are right now, ready for an approval. The engine says where they are, the values come from your
+   * node. null when the app has none that can be read. Fails when the engine does not answer, or when it
+   * is still reading an app it never saw after `waitSeconds`.
+   */
+  async settings(program: string, options: { waitSeconds?: number } = {}): Promise<ApprovedSettings | null> {
+    const end = Date.now() + (options.waitSeconds ?? 20) * 1000
+    for (;;) {
+      const map = await this.api.settings(program)
+      if (map.state === 'ready') return readSettings(this.rpc, program, map)
+      if (map.state === 'none') return null
+      if (Date.now() + 2000 > end) throw new Error('The settings of this app are still being read. Try again in a minute.')
+      await new Promise(r => setTimeout(r, 2000))
+    }
   }
 
   async remove(program: string): Promise<boolean> {
@@ -145,9 +179,10 @@ export class Clavis {
   async check(): Promise<{ approval: Approval; state: AppState; status: AppStatus; message: string }[]> {
     const list = await this.all()
     if (!list.length) return []
-    const [states, slot, slotMs] = await Promise.all([readStates(this.rpc, [...new Set(list.map(a => a.program))]), this.rpc.call<number>('getSlot', [{ commitment: 'confirmed' }]), this.speed(list)])
+    const [states, slot, slotMs, settings] = await Promise.all([readStates(this.rpc, [...new Set(list.map(a => a.program))]), this.rpc.call<number>('getSlot', [{ commitment: 'confirmed' }]), this.speed(list), compareAllSettings(this.rpc, list)])
     return list.map(approval => {
-      const state = states.get(approval.program)!
+      const found = settings.get(approval)
+      const state: AppState = { ...states.get(approval.program)!, ...(found ? { settings: found } : {}) }
       const status = compareApproval(approval, state, { slot, ...(slotMs ? { slotMs } : {}) })
       return { approval, state, status, message: describeStatus(status) }
     })
@@ -185,7 +220,15 @@ export class Clavis {
       const wider = convertToV1(tx, report.tables)
       if (wider) r = lockTransaction(wider, locks)
     }
-    if (r.ok) return { ok: true, transaction: opened.back(r.transaction), locked: r.locked, notLocked: report.unapproved, addedBytes: r.addedBytes, size: r.size, sizeLimit: r.sizeLimit, report }
+    let leftOut = false
+    if (!r.ok && (r.code === 'too-big' || r.code === 'too-many') && options.settings === 'code-only' && locks.some(l => l.settings)) {
+      const code = lockTransaction(opened.bytes, locks.map(({ settings: _, ...l }) => l), { tables: report.tables })
+      if (code.ok) {
+        r = code
+        leftOut = true
+      }
+    }
+    if (r.ok) return { ok: true, transaction: opened.back(r.transaction), locked: r.locked, notLocked: report.unapproved, settings: { locked: r.settings, leftOut }, addedBytes: r.addedBytes, size: r.size, sizeLimit: r.sizeLimit, report }
     const message =
       r.code === 'too-big' ? `The lock needs ${r.missingBytes} bytes more than this transaction has room for.` : r.code === 'too-many' ? `The lock would need more than ${r.limit} ${r.what}.` : r.code === 'unreadable' ? `This transaction could not be read: ${r.reason}.` : MESSAGE[r.code]
     return { ok: false, code: r.code, message, report }
@@ -198,7 +241,7 @@ export class Clavis {
     const stop = readStop(error, tx, list.map(a => lockFor(a)))
     if (!stop) return null
     const name = stop.program ? (list.find(a => a.program === stop.program)?.name ?? short(stop.program)) : 'an app'
-    const text = { code: `The lock stopped this transaction. ${name} runs other code than you approved.`, key: `The lock stopped this transaction. The upgrade key of ${name} is not the one you approved.`, wait: 'The lock stopped this transaction. The new code has not been live as long as you asked for.', 'time-limit': 'The lock stopped this transaction. An approval has run out.' }
+    const text = { code: `The lock stopped this transaction. ${name} runs other code than you approved.`, settings: `The lock stopped this transaction. A setting of ${name} is not the one you approved.`, key: `The lock stopped this transaction. The upgrade key of ${name} is not the one you approved.`, wait: 'The lock stopped this transaction. The new code has not been live as long as you asked for.', 'time-limit': 'The lock stopped this transaction. An approval has run out.' }
     return { ...stop, message: text[stop.reason] }
   }
 }

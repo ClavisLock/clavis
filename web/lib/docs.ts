@@ -3,7 +3,7 @@ import pages from '@/generated/docs.json'
 
 /** Order of the docs, in three parts. */
 export const DOCS = [
-  ['Understand', ['start', 'lock', 'changes', 'teams', 'extension', 'security']],
+  ['Understand', ['start', 'lock', 'settings', 'changes', 'teams', 'extension', 'security']],
   ['Build', ['sdk', 'cli', 'agents', 'github', 'python']],
   ['Data', ['api', 'webhooks', 'levels', 'run']],
 ] as const

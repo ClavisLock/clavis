@@ -1,6 +1,6 @@
 import 'server-only'
 import { headers } from 'next/headers'
-import type { AppDetail, AppSummary, BaseApp, ChangeDetail, EngineStatus, FeedEvent, HolderCard, KeyWatch, LevelsInfo, OpenUpload, TeamRadar, TokenState, VersionDifference } from 'clavis-sdk'
+import type { AppDetail, AppSettings, AppSummary, BaseApp, ChangeDetail, EngineStatus, FeedEvent, HolderCard, KeyWatch, LevelsInfo, OpenUpload, TeamRadar, TokenState, VersionDifference } from 'clavis-sdk'
 import { API } from './config'
 
 const ADDRESS = (process.env.CLAVIS_API ?? API).replace(/\/+$/, '')
@@ -68,5 +68,6 @@ export const radar = () => or(ask<TeamRadar>('/v1/radar', 30), v => v)
 export const keys = () => or(ask<KeyWatch>('/v1/keys', 30), v => v)
 export const card = (id: string) => ask<HolderCard>(`/v1/cards/${encodeURIComponent(id)}`, 30)
 export const app = (program: string) => ask<AppDetail>(`/v1/apps/${encodeURIComponent(program)}`, 5)
+export const settings = (program: string) => or(ask<AppSettings>(`/v1/apps/${encodeURIComponent(program)}/settings`, 5), v => v)
 export const change = (id: string) => ask<ChangeDetail>(`/v1/changes/${encodeURIComponent(id)}`, 5)
 export const difference = (program: string, from: string, to: string | undefined) => ask<VersionDifference | { working: true }>(`/v1/apps/${encodeURIComponent(program)}/compare?from=${encodeURIComponent(from)}${to ? `&to=${encodeURIComponent(to)}` : ''}`, 30)

@@ -14,7 +14,7 @@ import { SearchBox } from './Search'
 import { Ago } from './Time'
 import { ConnectButton, useWallet } from './Wallet'
 
-const WORD: Record<AppStatus['status'], string> = { same: 'Open', accepted: 'Open', changed: 'Shut', waiting: 'Shut', 'key-moved': 'Shut', expired: 'Shut', closed: 'Shut' }
+const WORD: Record<AppStatus['status'], string> = { same: 'Open', accepted: 'Open', changed: 'Shut', waiting: 'Shut', 'key-moved': 'Shut', expired: 'Shut', settings: 'Shut', closed: 'Shut' }
 
 /** What the engine knows about these apps: names, key holders, last changes. The pages work without it. */
 export function useSummaries(programs: string[]): Record<string, AppSummary> {
@@ -50,8 +50,8 @@ function LockRow({ approval: a, check, info }: { approval: Approval; check: Chec
       <div className="cell2"><span className="label">Can be changed by</span><Holder holder={info?.key ?? null} small /></div>
       <div className="cell2"><span className="label">Your rule</span><RuleButton approval={a} /></div>
       <div className="acts">
-        {shut && s.status !== 'closed' && s.status !== 'expired' && <Link className="btn btn-line sm" href={s.status === 'key-moved' ? `/apps/${a.program}` : `/apps/${a.program}/compare?from=${a.slot}`}>What changed</Link>}
-        {shut && s.status !== 'closed' && s.status !== 'waiting' && <ApproveButtons program={a.program} name={name} slot={check!.state.slot} again={a} small />}
+        {shut && s.status !== 'closed' && s.status !== 'expired' && <Link className="btn btn-line sm" href={s.status === 'key-moved' ? `/apps/${a.program}` : s.status === 'settings' ? `/apps/${a.program}#settings` : `/apps/${a.program}/compare?from=${a.slot}`}>What changed</Link>}
+        {shut && s.status !== 'closed' && s.status !== 'waiting' && <ApproveButtons program={a.program} name={name} slot={check!.state.slot} again={a} onlySettings={s.status === 'settings'} small />}
         <button className="tlink quiet-l" onClick={() => removeApproval(a.program)}>Remove</button>
       </div>
     </li>

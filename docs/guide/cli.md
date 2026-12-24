@@ -9,6 +9,7 @@ clavis --help
 |---|---|
 | `clavis find <name>` | finds the address of an app |
 | `clavis look <app>` | says what the app runs now and who can change it |
+| `clavis settings <app>` | lists its fees, limits, admin keys and price feeds |
 | `clavis approve <app>` | approves the app as it is now |
 | `clavis list` | lists your approvals |
 | `clavis check` | compares your approvals with Solana |
@@ -49,6 +50,8 @@ The file looks like this.
   ]
 }
 ```
+
+With `--settings` the entry also holds `settings`, a copy of the values that were approved.
 
 Unknown fields, wrong values and apps that are listed twice are refused. A file that is only half understood is worse than none.
 

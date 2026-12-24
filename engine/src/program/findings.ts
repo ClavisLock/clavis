@@ -182,13 +182,18 @@ const MAX_IDL = 4_000_000
 
 /** Unpacks an interface file and keeps only names, in both Anchor formats and the Codama format. */
 export function readIdl(packed: Uint8Array): IdlSummary | null {
+  const text = unpackIdl(packed)
+  return text === null ? null : summariseIdl(text)
+}
+
+export function unpackIdl(packed: Uint8Array): string | null {
   let raw: Buffer
   try {
     raw = packed[0] === 0x78 || (packed[0] === 0x1f && packed[1] === 0x8b) ? inflateSync(packed, { maxOutputLength: MAX_IDL }) : Buffer.from(packed)
   } catch {
     return null
   }
-  return summariseIdl(raw.toString('utf8'))
+  return raw.toString('utf8')
 }
 
 const typeText = (t: unknown, depth = 0): string => {

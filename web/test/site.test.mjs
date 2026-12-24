@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -49,6 +49,23 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true })
   rmSync(join(root, 'web', DIST), { recursive: true, force: true })
 })
+
+const PICTURES = process.env.CLAVIS_PICTURES
+/** With CLAVIS_PICTURES set to a folder: the same page on a computer and a phone, light and dark. */
+const pictures = async (p, name, at = 'body') => {
+  if (!PICTURES) return
+  mkdirSync(PICTURES, { recursive: true })
+  const was = await p.run('document.documentElement.dataset.theme')
+  for (const theme of ['light', 'dark'])
+    for (const [size, w, h] of [['computer', 1440, 1000], ['phone', 390, 844]]) {
+      await p.size(w, h)
+      await p.run(`document.documentElement.dataset.theme = '${theme}'; document.querySelector(${JSON.stringify(at)}).scrollIntoView({ behavior: 'instant' }); scrollBy({ top: -40, behavior: 'instant' })`)
+      await sleep(900)
+      await p.picture(join(PICTURES, `${name}-${size}-${theme}.png`))
+    }
+  await p.run(`document.documentElement.dataset.theme = ${JSON.stringify(was)}`)
+  await p.size(1440, 900)
+}
 
 const docs = readdirSync(join(root, 'docs/guide')).filter(f => f.endsWith('.md') && f !== 'index.md').map(f => `/docs/${f.slice(0, -3)}`)
 const pages = () => ['/', '/my-apps', '/check', '/teams', '/alerts', '/feed', '/early', '/apps', `/apps/${stack.app}`, '/built-on', '/wallet', '/radar', '/votes', '/wall', '/holder', '/holder/wallets', '/holder/tests', '/extension', '/agents', '/docs', ...docs, '/roadmap', '/token', '/status', '/risk', '/terms', '/privacy']
@@ -219,6 +236,33 @@ test('new code shuts the gate, the page explains it, and approving opens it agai
   assert.equal(a.slot, change.slot)
   await p.go(`${site}/apps/${stack.app}/compare?from=${change.fromSlot ?? ''}&to=${change.slot}`)
   await p.until(`/side by side/i.test(document.body.innerText)`)
+  await p.close()
+})
+
+test('settings are shown and approved, a changed one shuts the gate, and the page shows before and after', { skip }, async () => {
+  await tell('settings {}')
+  const p = await withWallet(`/apps/${stack.app}`, false)
+  await p.until(`/not locked/.test(document.querySelector('.plq').innerText)`)
+  assert.match(await p.run(`document.querySelector('#settings').innerText`), /fees and limits[\s\S]*trade fee[\s\S]*0\.3%[\s\S]*admin keys[\s\S]*price sources[\s\S]*price feed/i)
+  await p.click('Only this version')
+  await p.run(`[...document.querySelectorAll('.rules label')].find(l => /settings change/.test(l.textContent)).querySelector('input').click()`)
+  await p.click('Save')
+  await p.until(`/6 values locked/.test(document.querySelector('.plq').innerText)`)
+  await pictures(p, 'app', '#settings')
+  assert.equal(JSON.parse(await p.run(`localStorage.getItem('clavis-approvals')`)).apps[0].settings.accounts.length, 1)
+  await tell('settings {"fee":500}')
+  const e = (await api(`/v1/feed?apps=${stack.app}&kinds=settings`)).events[0]
+  await p.go(`${site}/changes/${e.id}`)
+  await p.until(`/1 changed/.test(document.querySelector('.plq').innerText)`)
+  assert.match(await p.text(), /before and after[\s\S]*trade fee[\s\S]*0\.3%[\s\S]*5%/i)
+  await pictures(p, 'change')
+  await p.click('Approve new settings')
+  await p.until(`/6 values locked/.test(document.querySelector('.plq').innerText) && /The code and the settings are the ones you approved/.test(document.body.innerText)`)
+  await p.go(`${site}/feed`)
+  await p.run(`[...document.querySelectorAll('label')].find(l => /nobody was seen using/.test(l.textContent)).querySelector('input').click()`)
+  await p.run(`[...document.querySelectorAll('[role=tab]')].find(b => b.textContent === 'Settings').click()`)
+  await p.until(`/settings changed[\\s\\S]*trade fee went from 0.3% to 5%/i.test(document.querySelector('.erows')?.innerText ?? '')`)
+  await pictures(p, 'feed', '.panel')
   await p.close()
 })
 

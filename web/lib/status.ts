@@ -1,5 +1,5 @@
 'use client'
-import { type Approval, type AppState, type AppStatus, compareApproval, measureSlotMs, readStates } from 'clavis-sdk'
+import { type Approval, type AppState, type AppStatus, compareAllSettings, compareApproval, measureSlotMs, readStates } from 'clavis-sdk'
 import { useCallback, useEffect, useState } from 'react'
 import { rpc } from './client'
 
@@ -21,9 +21,10 @@ export function useChecks(list: Approval[] | null): { checks: Checked[] | null; 
     const run = async () => {
       try {
         const node = rpc()
-        const [states, slot, slotMs] = await Promise.all([readStates(node, [...new Set(list.map(a => a.program))]), node.call<number>('getSlot', [{ commitment: 'confirmed' }]), list.some(a => a.rule.code === 'wait') ? measureSlotMs(node) : undefined])
+        const [states, slot, slotMs, settings] = await Promise.all([readStates(node, [...new Set(list.map(a => a.program))]), node.call<number>('getSlot', [{ commitment: 'confirmed' }]), list.some(a => a.rule.code === 'wait') ? measureSlotMs(node) : undefined, compareAllSettings(node, list)])
         if (off) return
-        set({ of: list, at: Date.now(), checks: list.map(approval => ({ approval, state: states.get(approval.program)!, status: compareApproval(approval, states.get(approval.program)!, { slot, ...(slotMs ? { slotMs } : {}) }) })) })
+        const stateOf = (a: Approval): AppState => ({ ...states.get(a.program)!, ...(settings.get(a) ? { settings: settings.get(a)! } : {}) })
+        set({ of: list, at: Date.now(), checks: list.map(approval => ({ approval, state: stateOf(approval), status: compareApproval(approval, stateOf(approval), { slot, ...(slotMs ? { slotMs } : {}) }) })) })
         setError(false)
       } catch {
         if (!off) setError(true)

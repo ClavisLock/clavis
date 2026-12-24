@@ -11,6 +11,9 @@ Who could try to get past Clavis, how, and what stops it. The tests named here l
 | Swaps its code between signing and landing | same check, it runs on chain when the transaction runs |
 | Swaps, then puts the old code back | every deploy has a new slot, so the old approval does not match |
 | Hands the upgrade key to someone else | the key rule, and a `key` event in the feed |
+| Changes a fee, an admin key or a price feed without new code | the settings in the approval are compared in the transaction. Limit: only for apps with an interface file on chain, and not for the settings of a single pool |
+| Sends a transaction through a settings account nobody approved | an account of the same kind that is not in the approval stops the client |
+| Moves its settings account behind a lookup table | the account is written into the transaction itself and checked there |
 | Moves the changed code into a second app it calls | every reachable upgradeable app is listed. Unapproved ones are shown before signing |
 | Signs the transaction first so nothing can be added | refused with `already-signed`, the extension warns. Limit: the user can still go on |
 | Builds a transaction with no room for the lock | `too-big` with the bytes missing, never locked in part without saying so |
@@ -26,6 +29,7 @@ Who could try to get past Clavis, how, and what stops it. The tests named here l
 |---|---|
 | Says a changed app is unchanged | the transaction still carries the user's own slot and fails |
 | Sends a different "approved" version | clients never take the approved version from the server |
+| Names a wrong settings account, or leaves one out | the values come from the user's node and are shown before the approval. Limit: what the engine never names is not in the lock |
 | Changes a team list | every revision is signed by a member and chained to the first one, whose hash is the list's address |
 | Shows an old team list | clients remember the newest revision they saw and refuse older ones. Limit: a first-time visitor cannot know |
 | Writes a false explanation | the evidence is shown next to each sentence and can be checked from the chain. Limit: a reader who approves from a false text alone |

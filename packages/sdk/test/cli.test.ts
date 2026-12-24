@@ -8,6 +8,7 @@ import { createApi } from '../../../engine/src/api/index.ts'
 import { createEngine, type Engine } from '../../../engine/src/app.ts'
 import { readConfig } from '../../../engine/src/config.ts'
 import { wallet } from '../../../engine/test/fake-chain.ts'
+import { callWith, publish, setSettings } from '../../../engine/test/settings-app.ts'
 import { callApps, memoOne, memoTwo, World } from '../../../engine/test/world.ts'
 import { base58encode, fromBase64, parseTransaction, readChecks, serializeTransaction, toBase64 } from '@clavis/core'
 import { readTime, run } from '../src/cli.js'
@@ -94,6 +95,36 @@ describe('the clavis command', () => {
     expect((await clavis(['changes', app])).out).toContain('Nothing changed')
     expect((await clavis(['remove', app])).code).toBe(0)
     expect((await clavis(['remove', app])).code).toBe(1)
+  })
+  test('settings: shown, approved, checked, and locked only as far as said', async () => {
+    await engine.settings.learn(other)
+    expect(await clavis(['settings', other])).toMatchObject({ code: 1, out: expect.stringContaining('no settings that can be read') })
+    expect(await clavis(['approve', other, '--settings', '--yes'])).toMatchObject({ code: 2, err: expect.stringContaining('cannot be approved') })
+    publish(world, other)
+    setSettings(world, other)
+    await engine.settings.learn(other)
+    const shown = await clavis(['settings', other])
+    expect(shown.out).toMatch(/trade fee +0\.3%/)
+    expect(shown.out).toMatch(/paused +off/)
+    const asked = await clavis(['approve', other, '--settings'], { answer: 'yes' })
+    expect(asked.err).toMatch(/Settings\n[\s\S]*trade fee +0\.3%/)
+    expect(asked.out).toContain('with one settings account')
+    expect((await clavis(['list'])).out).toContain('same settings')
+    const tx = (text?: string) => toBase64(serializeTransaction(callWith(other, undefined, text ? { text } : {})))
+    expect((await clavis(['lock', tx()])).err).toContain('Settings are locked too.')
+    // the code fits, the settings do not: no transaction, unless somebody says so, and then it is said
+    const long = tx('x'.repeat(895))
+    expect(await clavis(['lock', long])).toMatchObject({ code: 1, out: '' })
+    const half = await clavis(['lock', long, '--code-only'])
+    expect(half.code).toBe(0)
+    expect(half.err).toContain('The settings did not fit and are not locked.')
+    setSettings(world, other, { fee: 500 })
+    const check = await clavis(['check'])
+    expect(check).toMatchObject({ code: 1, out: expect.stringContaining('trade fee was 0.3%, now 5%') })
+    expect((await clavis(['lock', long, '--code-only'])).code).toBe(1)
+    // approving again keeps the settings without saying so again
+    expect((await clavis(['approve', other, '--yes'])).out).toContain('with one settings account')
+    expect((await clavis(['check'])).code).toBe(0)
   })
   test('wrong use is explained', async () => {
     expect((await run([], { out: () => {}, err: () => {}, env: {} }))).toBe(2)

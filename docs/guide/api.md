@@ -18,6 +18,7 @@ curl "$CLAVIS_API/v1/search?q=jup"
 | `GET /v1/bases` | apps that many others are built on |
 | `GET /v1/apps/{program}/changes` | the history of one app |
 | `GET /v1/apps/{program}/compare?from=&to=` | the difference between two deploy slots |
+| `GET /v1/apps/{program}/settings` | where the settings of an app are, and what they were at the last look |
 | `GET /v1/uploads` | new code that is uploaded and not live yet |
 | `GET /v1/search?q=` | apps by name or address |
 | `GET /v1/stream` | changes as they happen, as server sent events |
@@ -31,7 +32,7 @@ curl "$CLAVIS_API/v1/search?q=jup"
 
 | Parameter | |
 |---|---|
-| `kinds` | `change`, `new`, `key`, `frozen`, `closed`, `upload`, with commas |
+| `kinds` | `change`, `new`, `key`, `frozen`, `closed`, `upload`, `settings`, with commas |
 | `level` | `same`, `control`, `interface`, `behaviour`, `logic`, `rebuild`, `unknown` |
 | `apps` | addresses, with commas |
 | `used=1` | only apps people were seen using |
@@ -60,6 +61,14 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "if-none-match: $tag" "$CLAVIS_API/v
 ## Compare
 
 `compare` answers with status 202 and `{"working":true}` while the engine still puts an older version together. Ask again after a few seconds.
+
+## Settings
+
+`state` is `ready`, `reading` while the engine looks at an app for the first time, or `none`. Each entry of `types` names the fields of one kind of account, and `accounts` holds their `values` in the same order. An event of the kind `settings` carries `settings`, a list with `name`, `from` and `to`.
+
+```bash
+curl "$CLAVIS_API/v1/apps/JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4/settings"
+```
 
 ## Fair use
 

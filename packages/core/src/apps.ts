@@ -1,9 +1,10 @@
-import { type AppState, type Approval, type AppStatus, compareApproval } from './approvals.js'
+import { type AppState, type Approval, type SettingsState, type AppStatus, compareApproval } from './approvals.js'
 import { base58encode, fromBase64, isAddress, view } from './bytes.js'
 import { hashCode, parseLoaderAccount, PROGRAM_DATA_HEADER, programDataAddress, trimCode } from './loader.js'
 import { allAccounts, type ParsedTransaction } from './message.js'
 import { LOADER_V1, LOADER_V2, LOADER_V4, NATIVE_LOADER, UPGRADEABLE_LOADER } from './programs.js'
 import type { Rpc } from './rpc.js'
+import { type ApprovedSettings, compareSettings, copyOf, hasTag, MAX_SETTING_ACCOUNTS, parseSettingsType, readSpans, type SettingsMap, tagOf } from './settings.js'
 
 interface RawAccount {
   data: [string, string]
@@ -128,15 +129,22 @@ export interface ReachableApp {
  * list of accounts is enough and nothing has to be guessed from logs.
  */
 export async function reachableApps(rpc: Rpc, tx: ParsedTransaction, tables?: Record<string, string[]>): Promise<ReachableApp[]> {
-  const { accounts, missingTables } = allAccounts(tx, tables ?? (await loadTables(rpc, tx)))
+  return (await look(rpc, tx, tables ?? (await loadTables(rpc, tx)))).apps
+}
+
+/** The apps, and for every account of the transaction who owns it and how it starts. */
+async function look(rpc: Rpc, tx: ParsedTransaction, tables: Record<string, string[]>) {
+  const { accounts, missingTables } = allAccounts(tx, tables)
   if (missingTables.length) throw new AppError('A lookup table of this transaction could not be read.')
   const direct = new Set(tx.instructions.map(i => accounts[i.program]!))
   const list = [...new Set(accounts)]
-  const infos = await getAccounts(rpc, list, { offset: 0, length: 0 })
-  return list.flatMap((program, i) => {
+  const infos = await getAccounts(rpc, list, { offset: 0, length: 8 })
+  const apps = list.flatMap((program, i): ReachableApp[] => {
     const kind = kindOf(infos[i] ?? null)
     return kind === 'not-an-app' ? [] : [{ program, kind, direct: direct.has(program) }]
   })
+  const starts = list.flatMap((address, i) => (infos[i] ? [{ address, owner: infos[i].owner, tag: tagOf(fromBase64(infos[i].data[0])) }] : []))
+  return { apps, starts }
 }
 
 export interface CheckedApp extends ReachableApp {
@@ -163,7 +171,7 @@ export async function checkTransaction(rpc: Rpc, tx: ParsedTransaction, approval
   const tables = await loadTables(rpc, tx)
   const listed = new Set(allAccounts(tx, tables).accounts)
   const mine = approvals.filter(a => listed.has(a.program))
-  const reachable = await reachableApps(rpc, tx, tables)
+  const { apps: reachable, starts } = await look(rpc, tx, tables)
   // An approved app is always kept, even if the node says there is no app at that address.
   for (const a of mine)
     if (!reachable.some(r => r.program === a.program && r.kind === 'upgradeable')) {
@@ -173,14 +181,21 @@ export async function checkTransaction(rpc: Rpc, tx: ParsedTransaction, approval
       else reachable.push(entry)
     }
   const upgradeable = reachable.filter(r => r.kind === 'upgradeable').map(r => r.program)
-  const [states, slot] = await Promise.all([readStates(rpc, upgradeable), rpc.call<number>('getSlot', [{ commitment: 'confirmed' }])])
+  const [states, slot, settings] = await Promise.all([readStates(rpc, upgradeable), rpc.call<number>('getSlot', [{ commitment: 'confirmed' }]), compareAllSettings(rpc, mine, listed)])
   const clock = { slot, ...(options.time !== undefined ? { time: options.time } : {}), ...(options.slotMs !== undefined ? { slotMs: options.slotMs } : {}) }
   const apps: CheckedApp[] = reachable.flatMap((r): CheckedApp[] => {
     const state = states.get(r.program)
     const own = mine.filter(a => a.program === r.program)
     // without an upgrade key the code can never change, so there is nothing to approve
     if (!own.length) return [{ ...r, ...(state?.slot && state.authority === null ? { kind: 'permanent' as const } : {}), ...(state ? { state } : {}) }]
-    return own.map(approval => ({ ...r, state: state!, approval, status: compareApproval(approval, state!, clock) }))
+    return own.map(approval => {
+      const found = settings.get(approval)
+      const types = approval.settings?.types ?? []
+      const known = new Set(approval.settings?.accounts.map(a => a.address))
+      const fresh = starts.flatMap(s => (s.owner === r.program && !known.has(s.address) ? types.filter(t => t.tag === s.tag).map(t => ({ account: s.address, of: t.name })) : []))
+      const full: AppState = { ...state!, ...(found ? { settings: { changes: found.changes, fresh } } : {}) }
+      return { ...r, state: full, approval, status: compareApproval(approval, full, clock) }
+    })
   })
   return {
     apps,
@@ -190,6 +205,40 @@ export async function checkTransaction(rpc: Rpc, tx: ParsedTransaction, approval
     stopped: apps.filter(a => a.status && a.status.status !== 'same' && a.status.status !== 'accepted'),
     slot,
   }
+}
+
+/** Holds approved settings against the chain. With `only`, just the accounts in that list. Approvals without settings are left out. */
+export async function compareAllSettings(rpc: Rpc, approvals: Approval[], only?: Set<string>): Promise<Map<Approval, SettingsState>> {
+  const out = new Map<Approval, SettingsState>()
+  const wanted = approvals.flatMap(a => (a.settings ? a.settings.accounts.filter(s => !only || only.has(s.address)).map(s => ({ approval: a, account: s, type: a.settings!.types[s.type]! })) : []))
+  for (const a of approvals) if (a.settings) out.set(a, { changes: [], fresh: [] })
+  if (!wanted.length) return out
+  const now = await getAccounts(rpc, wanted.map(w => w.account.address))
+  wanted.forEach((w, i) => {
+    const raw = now[i]
+    const spans = raw && raw.owner === w.approval.program ? readSpans(w.type, fromBase64(raw.data[0])) : null
+    out.get(w.approval)!.changes.push(...compareSettings(w.type, w.account.address, fromBase64(w.account.data), spans))
+  })
+  return out
+}
+
+/**
+ * Reads the settings of an app as they are right now, for an approval. The map says where they are. The values come from the node.
+ * null when the app has no settings that can be read.
+ */
+export async function readSettings(rpc: Rpc, program: string, map: SettingsMap): Promise<ApprovedSettings | null> {
+  const types = map.types.map(parseSettingsType)
+  const list = map.accounts.filter(a => isAddress(a.address) && types[a.type]).slice(0, MAX_SETTING_ACCOUNTS)
+  if (!list.length) return null
+  const now = await getAccounts(rpc, list.map(a => a.address))
+  const accounts = list.flatMap((a, i) => {
+    const raw = now[i]
+    if (!raw || raw.owner !== program) return []
+    const bytes = fromBase64(raw.data[0])
+    const data = hasTag(types[a.type]!, bytes) ? copyOf(types[a.type]!, bytes) : null
+    return data === null ? [] : [{ address: a.address, type: a.type, data }]
+  })
+  return accounts.length ? { types, accounts } : null
 }
 
 /** Average time per slot over the last measurements, or undefined when the node does not say. */

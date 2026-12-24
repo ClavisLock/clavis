@@ -1,4 +1,4 @@
-import type { Approval, AppStatus, ChangeLevel, KeyHolder, TeamPin } from 'clavis-sdk'
+import type { Approval, AppStatus, ChangeLevel, KeyHolder, SettingChange, TeamPin } from 'clavis-sdk'
 
 /** Set at build time, see scripts/build.mjs. */
 declare const __API__: string
@@ -33,6 +33,9 @@ export interface AppLine {
   slot: number | null
   authority: string | null
   approval: Approval | null
+  /** Settings that are not what was approved, and how many settings accounts of the app were never approved. */
+  changes: SettingChange[]
+  fresh: number
   /** The approval comes from this team list, so only a member can renew it there. */
   team: { id: string; name: string } | null
 }
@@ -43,6 +46,8 @@ export interface Finding {
   detail: string | null
   apps: AppLine[]
   count: number
+  /** The lock on the code fits, only the one on the settings does not. */
+  codeFits?: boolean
   /** The same question again: same site, same case, same versions. */
   key: string
 }
@@ -64,7 +69,7 @@ export interface SavedTeam {
 }
 export type Handover = { kind: 'approvals'; lockFile: string } | { kind: 'team'; id: string }
 
-export type Answer = 'again' | 'without' | 'without-quiet' | 'stop'
+export type Answer = 'again' | 'without' | 'without-quiet' | 'code-only' | 'code-only-quiet' | 'stop'
 
 export const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`
 export const holderText = (h: KeyHolder | null): string => h?.text ?? 'being read'

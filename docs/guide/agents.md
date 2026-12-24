@@ -23,13 +23,13 @@ claude mcp add clavis -- npx -y clavis-mcp
 | Tool | What it does |
 |---|---|
 | `find_app` | finds an app by name |
-| `check_app` | what it runs, who can change it, whether you approved it |
+| `check_app` | what it runs, who can change it, its settings, whether you approved it |
 | `what_changed` | explains the changes since your approval, with evidence |
 | `my_approvals` | your apps and their state |
 | `recent_changes` | the newest changes on Solana, or only in your apps |
 | `read_change` | one change in full |
 | `lock_transaction` | adds the lock to a transaction before it is signed |
-| `approve_app` | asks you whether the app is approved as it is now |
+| `approve_app` | asks you whether the app is approved as it is now, with its settings when you want that |
 
 ## You approve, not the agent
 

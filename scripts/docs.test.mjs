@@ -28,6 +28,9 @@ before(async () => {
   child = spawn(process.execPath, ['--import', 'tsx', 'test/stack-server.ts'], { cwd: join(root, 'engine'), stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, CLAVIS_QUIET: '1' } })
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
   stack = JSON.parse((await lines.next()).value)
+  // the app of the examples has settings
+  child.stdin.write('settings {}\n')
+  await lines.next()
 })
 after(() => {
   child.stdin.end()

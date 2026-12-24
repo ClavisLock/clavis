@@ -11,6 +11,8 @@ All data comes from Solana itself, by asking a public node for lists and compari
 | key changes, closed apps | all ProgramData headers | every 10 min |
 | address book | all Program accounts | every 6 h, and at once for an unknown ProgramData |
 | source records | verified build records and program metadata | every hour |
+| settings of apps | the accounts that hold them, 100 in one question | every minute for the 150 most used apps with settings, every 10 min for the others |
+| where settings are | the interface file on chain, real transactions of the app, and its accounts of that kind | after every deploy, and once a day |
 | which apps are used | programs called in sampled blocks | one block every 30 s |
 | full code | ProgramData of the apps on the save list, one at a time | queue |
 | old versions | the public upload transactions of the version before | queue, about one transaction a second |
@@ -27,9 +29,19 @@ Every event has `id`, `kind`, `program`, `slot`, `time` (unix seconds) and `seen
 | `frozen` | the upgrade key was removed for good |
 | `closed` | the app was closed |
 | `upload` | an open upload now belongs to a key that holds one or more apps (early warning) |
+| `settings` | a setting of the app is another one. Carries every changed setting with `from` and `to` |
 
 `time` is the block time of the slot when the node gives it, otherwise an estimate from known slot times and marked
 `timeExact: false`.
+
+## Settings
+
+- Fields are sorted by fixed rules over their names: fee, limit, switch, admin, price. Names that say total, last, accrued and the like are left out.
+- Reading stops at the first field whose length changes, because nothing behind it has a certain place.
+- A kind of account counts when the app has at most 40 of them. More than that belong to pools or people.
+- What is there at the first look is not news. A later answer from a node that is behind is ignored.
+- A field that changes three times in a day is not a setting, whatever it is called. It is left out from then on, and taken out of earlier events.
+- `time` is when the change was seen.
 
 ## Versions
 

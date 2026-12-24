@@ -10,7 +10,7 @@ The check is run by [Lighthouse](https://github.com/Jac0xb/lighthouse), a public
 
 | | |
 |---|---|
-| Room | 81 bytes for the first app, 49 for each further one |
+| Room | 81 bytes for the first app, 49 for each further one. Settings need about 60 to 130 more for each account |
 | Compute | about 1,200 units for each app |
 | Extra signatures | none |
 | Extra fee | none |
@@ -23,6 +23,7 @@ The check is run by [Lighthouse](https://github.com/Jac0xb/lighthouse), a public
 | Wait | Newer code is fine once it has been live as long as you say, such as 24 hours. Others go first. |
 | Same key | Also stop when the upgrade key is no longer the one you approved. |
 | Time limit | The approval runs out at a time you choose. |
+| Same settings | Also stop when a fee, limit, admin key or price feed is another one. More about the [settings lock](/docs/settings). |
 
 All of them are checked on Solana while the transaction runs. They are part of what you sign, so they cannot change afterwards.
 

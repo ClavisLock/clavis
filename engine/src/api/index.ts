@@ -14,7 +14,7 @@ import { holderRoutes } from './holder.ts'
 import { Relay } from './relay.ts'
 import { Teams } from './teams.ts'
 
-const KINDS = ['change', 'new', 'key', 'frozen', 'closed', 'upload']
+const KINDS = ['change', 'new', 'key', 'frozen', 'closed', 'upload', 'settings']
 const LEVELS = ['same', 'control', 'interface', 'behaviour', 'logic', 'rebuild', 'unknown']
 
 export interface Api {
@@ -126,6 +126,7 @@ export function createApi(engine: Engine, options: { post?: Post; push?: PushSen
     if (!known) throw new ApiError(404, 'not-found', 'There is no app with an upgrade loader at this address.')
     return { body: known }
   }, 2)
+  read('/v1/apps/:program/settings', r => ({ body: engine.settings.of(address(r.params.program)) }))
   read('/v1/apps/:program/changes', r => ({ body: view.feed({ program: address(r.params.program), limit: amount(r, 30, 100) }) }))
   read('/v1/apps/:program/compare', async r => {
     const program = address(r.params.program)

@@ -38,7 +38,7 @@ export function parseLockFile(text: string): LockFile {
   return { apps }
 }
 
-const ORDER: (keyof Approval)[] = ['v', 'name', 'program', 'slot', 'codeHash', 'authority', 'rule', 'approvedAt', 'expiresAt']
+const ORDER: (keyof Approval)[] = ['v', 'name', 'program', 'slot', 'codeHash', 'authority', 'rule', 'approvedAt', 'expiresAt', 'settings']
 
 /** Writes the file the same way every time, sorted by address, so that a change shows up as a small diff. */
 export function writeLockFile(file: LockFile): string {
@@ -50,7 +50,7 @@ export interface LockFileChange {
   program: string
   name?: string
   /** `label` is the name or the approval date, which the lock does not use. */
-  kind: 'added' | 'removed' | 'version' | 'key' | 'rule' | 'time-limit' | 'label'
+  kind: 'added' | 'removed' | 'version' | 'key' | 'rule' | 'time-limit' | 'settings' | 'label'
   before?: Approval
   after?: Approval
 }
@@ -71,6 +71,7 @@ export function compareLockFiles(before: LockFile, after: LockFile): LockFileCha
       if (a.authority !== b.authority) out.push({ ...base, kind: 'key' })
       if (JSON.stringify(a.rule) !== JSON.stringify(b.rule)) out.push({ ...base, kind: 'rule' })
       if (a.expiresAt !== b.expiresAt) out.push({ ...base, kind: 'time-limit' })
+      if (JSON.stringify(a.settings) !== JSON.stringify(b.settings)) out.push({ ...base, kind: 'settings' })
       if (a.name !== b.name || a.approvedAt !== b.approvedAt) out.push({ ...base, kind: 'label' })
     }
   }

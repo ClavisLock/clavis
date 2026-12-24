@@ -64,6 +64,8 @@ for (const { approval, message } of await clavis.check()) console.log(approval.p
 
 `code` is `exact`, `wait` or `any`. `key: true` also checks the upgrade key. `any` only makes sense together with `key: true`.
 
+With `settings: true` the fees, limits, admin keys and price feeds of the app are approved as well, where they can be read. More about the [settings lock](/docs/settings).
+
 ## After a transaction failed
 
 ```ts

@@ -1,4 +1,5 @@
 import { addressBytes, base58encode, concat, i64le, Reader, u64le, view } from './bytes.js'
+import { spanHash } from './settings.js'
 
 /*
  * Instruction data for the Lighthouse program (L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95), written by hand so the lock has no
@@ -10,6 +11,12 @@ const LESS_OR_EQUAL = 5
 const GREATER_OR_EQUAL = 4
 const LOG_SILENT = 0
 
+const DATA = 2
+const DATA_MULTI = 3
+const INFO = 5
+const INFO_MULTI = 6
+const BYTES = 11
+const DATA_HASH = 8
 const UPGRADEABLE = 13
 const UPGRADEABLE_MULTI = 14
 const CLOCK = 15
@@ -38,6 +45,47 @@ export function programDataCheck(check: { slot?: number; authority?: string | nu
     : concat(new Uint8Array([UPGRADEABLE_MULTI, LOG_SILENT, parts.length]), ...parts)
 }
 
+/** Numbers in seven bit groups, the way Lighthouse writes places and lengths. */
+function compact(n: number): Uint8Array {
+  const out: number[] = []
+  do {
+    const rest = Math.floor(n / 128)
+    out.push((n % 128) | (rest ? 128 : 0))
+    n = rest
+  } while (n)
+  return new Uint8Array(out)
+}
+function readCompact(r: Reader): number {
+  let n = 0
+  for (let i = 0; i < 5; i++) {
+    const b = r.u8()
+    n += (b & 127) * 128 ** i
+    if (b < 128) {
+      if (i && !b) throw new Error('a number is written longer than needed')
+      return n
+    }
+  }
+  throw new Error('a number is too large')
+}
+
+/**
+ * Checks that parts of an account hold exactly these bytes. Short parts are written out, long ones as their hash (Keccak-256),
+ * whichever is smaller. The answer is one instruction, or two when both forms are used.
+ */
+export function accountCheck(spans: { at: number; data: Uint8Array }[]): Uint8Array[] {
+  if (!spans.length) throw new Error('nothing to check')
+  const written: Uint8Array[] = []
+  const hashed: Uint8Array[] = []
+  for (const s of spans) {
+    const plain = concat(compact(s.at), new Uint8Array([BYTES]), compact(s.data.length), s.data, new Uint8Array([EQUAL]))
+    const hash = concat(new Uint8Array([DATA_HASH]), spanHash(s.data), compact(s.at), compact(s.data.length))
+    if (plain.length <= hash.length) written.push(plain)
+    else hashed.push(hash)
+  }
+  const pack = (one: number, many: number, parts: Uint8Array[]) => (!parts.length ? [] : [parts.length === 1 ? concat(new Uint8Array([one, LOG_SILENT]), parts[0]!) : concat(new Uint8Array([many, LOG_SILENT, parts.length]), ...parts)])
+  return [...pack(DATA, DATA_MULTI, written), ...pack(INFO, INFO_MULTI, hashed)]
+}
+
 /** The network's slot must be this one or later. */
 export const clockSlotCheck = (slot: number): Uint8Array =>
   concat(new Uint8Array([CLOCK, LOG_SILENT, CLOCK_SLOT]), u64le(slot), new Uint8Array([GREATER_OR_EQUAL]))
@@ -48,6 +96,8 @@ export const clockTimeCheck = (unixSeconds: number): Uint8Array =>
 
 export type DecodedCheck =
   | { kind: 'programData'; slot?: number; authority?: string | null }
+  /** Parts of an account that must hold these bytes, or bytes with this hash. */
+  | { kind: 'account'; parts: { at: number; length: number; data?: Uint8Array; hash?: Uint8Array }[] }
   | { kind: 'clockSlot'; slot: number }
   | { kind: 'clockTime'; time: number }
 
@@ -65,6 +115,25 @@ export function decodeCheck(data: Uint8Array): DecodedCheck | null {
       if (field === CLOCK_SLOT && op === GREATER_OR_EQUAL) return { kind: 'clockSlot', slot: Number(view(raw).getBigUint64(0, true)) }
       if (field === CLOCK_TIME && op === LESS_OR_EQUAL) return { kind: 'clockTime', time: Number(view(raw).getBigInt64(0, true)) }
       return null
+    }
+    if (type === DATA || type === DATA_MULTI || type === INFO || type === INFO_MULTI) {
+      const parts: Extract<DecodedCheck, { kind: 'account' }>['parts'] = []
+      const many = type === DATA || type === INFO ? 1 : r.u8()
+      for (let i = 0; i < many; i++) {
+        if (type === DATA || type === DATA_MULTI) {
+          const at = readCompact(r)
+          if (r.u8() !== BYTES) return null
+          const length = readCompact(r)
+          const data = r.take(length)
+          if (r.u8() !== EQUAL) return null
+          parts.push({ at, length, data })
+        } else {
+          if (r.u8() !== DATA_HASH) return null
+          const hash = r.take(32)
+          parts.push({ at: readCompact(r), length: readCompact(r), hash })
+        }
+      }
+      return r.left || !parts.length ? null : { kind: 'account', parts }
     }
     if (type !== UPGRADEABLE && type !== UPGRADEABLE_MULTI) return null
     const count = type === UPGRADEABLE ? 1 : r.u8()
