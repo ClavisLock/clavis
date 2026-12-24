@@ -29,6 +29,26 @@ describe('asking nodes', () => {
     await node(['http://a', 'http://b'], 0)
     expect([...new Set(asked.splice(0))]).toEqual(['http://a', 'http://b', 'http://paid'])
   }, 60_000)
+  test('every free node is looked at, the paid one is not', async () => {
+    const asked: string[] = []
+    let down = false
+    const n = new SolanaNode(['http://a', 'http://b'], ['http://paid'], (async (u: string) => (asked.push(u), u === 'http://b' && down ? new Response('', { status: 503 }) : ok(u === 'http://a' ? 1000 : 990))) as unknown as typeof fetch, 0)
+    await n.look()
+    expect(asked.sort()).toEqual(['http://a', 'http://b'])
+    expect(n.stats.map(s => s.behind)).toEqual([0, 10, null])
+    expect(n.stats[1]!.lastOk).not.toBeNull()
+    down = true
+    await n.look()
+    expect(n.stats.map(s => s.behind)).toEqual([0, null, null])
+    expect(n.stats[1]!.failures).toBe(1)
+  })
+  test('a node that asked for quiet is not looked at', async () => {
+    let calls = 0
+    const n = new SolanaNode(['http://a'], [], (async () => (calls++, new Response('', { status: 429, headers: { 'retry-after': '30' } }))) as unknown as typeof fetch)
+    await n.look()
+    await n.look()
+    expect(calls).toBe(1)
+  })
   test('background work never reaches the paid node', async () => {
     const asked = new Set<string>()
     const n = new SolanaNode(['http://a'], ['http://paid'], (async (u: string) => (asked.add(u), Response.json({ error: { code: -32000, message: 'no' } }))) as unknown as typeof fetch, 0)

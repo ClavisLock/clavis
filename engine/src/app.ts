@@ -83,6 +83,7 @@ export function createEngine(config: Config, options: { node?: SolanaNode; model
       setMeta(db, 'transactions_read', Number(getMeta(db, 'transactions_read') ?? 0) + r.transactions)
       watcher.answered.usage = now()
     })
+    void every(60_000, () => node.look())
     void every(120_000, async () => pipeline.planUsed(400, watcher.currentSlot() - Math.floor(86_400_000 / watcher.slotMs)), 60_000)
     void every(3600_000, async () => {
       await readAllRecords(db, node)

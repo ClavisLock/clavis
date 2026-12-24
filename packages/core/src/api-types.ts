@@ -208,7 +208,7 @@ export interface EngineStatus {
   /** Seconds between a deploy and the engine noticing it, middle value of the last hundred. */
   noticeSeconds: number | null
   questions: { name: string; every: number; last: number | null; ok: boolean }[]
-  nodes: { host: string; ok: boolean; lastOk: number | null; calls: number; failures: number }[]
+  nodes: { host: string; ok: boolean; lastOk: number | null; calls: number; failures: number; behind?: number | null }[]
   queue: Record<string, number>
   explanations: { rules: number; model: number }
 }

@@ -273,7 +273,7 @@ export class View {
       transactionsRead: Number(getMeta(this.db, 'transactions_read') ?? 0),
       noticeSeconds: median(lag),
       questions,
-      nodes: e.node.stats.filter(s => !s.backup || s.calls > 0).map(s => ({ host: s.backup ? 'backup node' : s.host, ok: s.lastOk !== null && Date.now() - s.lastOk < 15 * 60_000, lastOk: s.lastOk ? Math.floor(s.lastOk / 1000) : null, calls: s.calls, failures: s.failures })),
+      nodes: e.node.stats.filter(s => !s.backup || s.calls > 0).map(s => ({ host: s.backup ? 'backup node' : s.host, ok: s.lastOk !== null && Date.now() - s.lastOk < 5 * 60_000 && (s.behind ?? 0) < FAR_BEHIND, lastOk: s.lastOk ? Math.floor(s.lastOk / 1000) : null, calls: s.calls, failures: s.failures, behind: s.behind })),
       queue: e.jobs.count(),
       explanations: { rules: n('select count(*) n from explanations where model is null'), model: n('select count(*) n from explanations where model is not null') },
     }
@@ -282,6 +282,8 @@ export class View {
 
 /** A question that was not asked yet since this process started has not failed. */
 const BOOTED = now()
+/** Slots. More than a minute, so its answers are old news. */
+const FAR_BEHIND = 300
 
 export function median(list: number[]): number | null {
   if (!list.length) return null

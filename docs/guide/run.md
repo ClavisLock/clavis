@@ -21,3 +21,5 @@ That starts the engine and the site, and prints their addresses. The first list 
 | `PORT` | port of the engine |
 
 The engine needs one small server and a disk. It must run once, not in several copies, because it keeps its own database.
+
+Every free node is asked once a minute for its newest slot, also the ones that are only there for bad times. `/status` shows which of them answer and how far behind they are. The nodes in `CLAVIS_RPC_BACKUP` are left alone until they are needed.

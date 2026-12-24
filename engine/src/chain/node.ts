@@ -34,6 +34,8 @@ export interface NodeStats {
   calls: number
   failures: number
   lastOk: number | null
+  /** How many slots this node was behind the newest one, the last time all free nodes were asked together. */
+  behind: number | null
   backup: boolean
 }
 
@@ -58,7 +60,7 @@ export class SolanaNode {
   private probes: (Promise<void> | null)[]
 
   constructor(readonly free: string[], readonly backup: string[] = [], private readonly doFetch: typeof fetch = (...a) => fetch(...a), private readonly paceFactor = 1) {
-    this.stats = [...free.map(u => ({ url: u, backup: false })), ...backup.map(u => ({ url: u, backup: true }))].map(({ url, backup }) => ({ host: hostName(url), calls: 0, failures: 0, lastOk: null, backup }))
+    this.stats = [...free.map(u => ({ url: u, backup: false })), ...backup.map(u => ({ url: u, backup: true }))].map(({ url, backup }) => ({ host: hostName(url), calls: 0, failures: 0, lastOk: null, behind: null, backup }))
     this.pausedUntil = this.stats.map(() => 0)
     this.strikes = this.stats.map(() => 0)
     this.probes = this.stats.map(() => null)
@@ -89,6 +91,23 @@ export class SolanaNode {
       }
     }
     throw last
+  }
+
+  /**
+   * Asks every free node for its newest slot at the same moment. A node that is only there for bad times is looked at in good
+   * times too, so it is known to work before it is needed. Paid nodes are left alone.
+   */
+  async look(): Promise<void> {
+    const slots = await Promise.all(
+      this.free.map(async (url, n) => {
+        // it asked for quiet, and gets it
+        if (this.pausedUntil[n]! > Date.now()) return null
+        const slot = await this.send<number>(n, url, 'getSlot', [{ commitment: 'confirmed' }]).catch(() => null)
+        return Number.isSafeInteger(slot) ? slot : null
+      }),
+    )
+    const newest = Math.max(...slots.map(s => s ?? 0))
+    slots.forEach((s, n) => (this.stats[n]!.behind = s === null ? null : newest - s))
   }
 
   private async once<T>(n: number, url: string, method: string, params: unknown[], priority: number): Promise<T> {

@@ -33,8 +33,8 @@ export default async function Page() {
                   <ul>{Object.entries(QUEUE).filter(([k]) => s.queue[k]).map(([k, t]) => <li key={k} className="mrow"><b>{t}</b><span className="mono">{number(s.queue[k]!)}</span></li>)}{!Object.values(s.queue).some(Boolean) && <li className="mrow"><b>Nothing is waiting</b></li>}</ul>
                 </div>
                 <div className="panel">
-                  <div className="c-bar"><span>Solana nodes</span></div>
-                  <ul>{s.nodes.map(n => <li key={n.host} className="mrow"><span><b className="mono addr">{n.host}</b><small>{n.calls ? `${number(n.calls)} questions, ${number(n.failures)} without an answer` : 'standing by'}</small></span><span className={`stat ${n.ok ? 'ok' : n.calls ? 'no' : ''}`}>{n.ok ? 'answers' : n.calls ? 'no answer' : 'not needed'}</span></li>)}</ul>
+                  <div className="c-bar"><span>Solana nodes</span><span>Each one is checked every minute</span></div>
+                  <ul>{s.nodes.map(n => <li key={n.host} className="mrow"><span><b className="mono addr">{n.host}</b><small>{n.calls ? `${number(n.calls)} questions, ${number(n.failures)} without an answer${n.behind ? `, ${number(n.behind)} slots behind the newest` : ''}` : 'standing by'}</small></span><span className={`stat ${n.ok ? 'ok' : n.calls ? 'no' : ''}`}>{n.ok ? 'answers' : !n.calls ? 'not needed' : n.behind ? 'far behind' : 'no answer'}</span></li>)}</ul>
                 </div>
                 <div className="panel">
                   <div className="c-bar"><span>Since it started</span>{s.startedAt && <span>{day(s.startedAt)}</span>}</div>
