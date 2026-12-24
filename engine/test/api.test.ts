@@ -87,6 +87,30 @@ async function changeIt(code = v2) {
 }
 
 describe('reading', () => {
+  test('an answer that did not change is not sent twice', async () => {
+    const ask = (path: string, headers: Record<string, string> = {}) => fetch(base + path, { headers, cache: 'no-store' })
+    for (const path of ['/v1/feed', `/v1/apps/${app}/changes`, '/v1/token', `/v1/badge/${app}.svg`]) {
+      const first = await ask(path)
+      const tag = first.headers.get('etag')!
+      expect(tag, path).toMatch(/^W\/"[\w-]{22}"$/)
+      const again = await ask(path, { 'if-none-match': `"other", ${tag}` })
+      expect(again.status, path).toBe(304)
+      expect(await again.text()).toBe('')
+      expect(again.headers.get('etag')).toBe(tag)
+      expect(again.headers.get('access-control-allow-origin')).toBe('*')
+      expect((await ask(path, { 'if-none-match': 'W/"something-else"' })).status, path).toBe(200)
+    }
+    const before = (await ask('/v1/feed')).headers.get('etag')!
+    chain.deploy(app, chain.upload('etag', v2, dev), dev)
+    await engine.watcher['news']()
+    expect((await ask('/v1/feed', { 'if-none-match': before })).status).toBe(200)
+    // errors and answers for one caller are never kept
+    for (const path of ['/v1/changes/99999', '/v1/alerts/key', '/health']) {
+      const r = await ask(path)
+      expect(r.headers.get('etag'), path).toBeNull()
+      expect(r.headers.get('cache-control'), path).toBe('no-store')
+    }
+  })
   test('app, feed, change, search, badge, status', async () => {
     engine.pipeline.start()
     const stream = await fetch(`${base}/v1/stream?apps=${app}`)

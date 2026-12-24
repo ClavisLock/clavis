@@ -4,7 +4,7 @@ import type { AppDetail, AppSummary, BaseApp, ChangeDetail, EngineStatus, FeedEv
 import { API } from './config'
 
 const ADDRESS = (process.env.CLAVIS_API ?? API).replace(/\/+$/, '')
-const kept = new Map<string, { at: number; value: unknown; asking?: Promise<unknown> }>()
+const kept = new Map<string, { at: number; value: unknown; tag: string | null }>()
 
 /**
  * The engine counts requests by visitor. It hears whose page this is only together with the secret, uses it for that and forgets it.
@@ -32,12 +32,17 @@ export async function ask<T>(path: string, keep = 10): Promise<Answer<T>> {
     const res = await fetch(ADDRESS + path, {
       cache: 'no-store',
       signal: AbortSignal.timeout(12_000),
-      headers: await whose(),
+      headers: { ...(await whose()), ...(hit?.tag ? { 'if-none-match': hit.tag } : {}) },
     })
+    // nothing changed since the last time
+    if (res.status === 304 && hit) {
+      kept.set(path, { ...hit, at: t })
+      return { ok: true, value: hit.value as T }
+    }
     const body = (await res.json().catch(() => null)) as any
     if (!res.ok) return { ok: false, status: res.status, message: body?.error?.message ?? 'The engine could not answer.' }
     if (res.status === 200) {
-      kept.set(path, { at: t, value: body })
+      kept.set(path, { at: t, value: body, tag: res.headers.get('etag') })
       if (kept.size > 800) for (const k of [...kept.keys()].slice(0, 200)) kept.delete(k)
     }
     return { ok: true, value: body as T }

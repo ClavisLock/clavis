@@ -7,7 +7,7 @@ import { getMeta, now } from '../db.ts'
 import { View } from '../view.ts'
 import { Alerts, type PushSend } from './alerts.ts'
 import { badgeSvg, badgeText } from './badge.ts'
-import { ApiError, Fairness, networkOf, type Request, Router, serve } from './http.ts'
+import { type Answer, ApiError, Fairness, networkOf, type Request, Router, serve } from './http.ts'
 import type { Post } from './outside.ts'
 import { HOLDER_ROOM, Perks } from './perks.ts'
 import { Relay } from './relay.ts'
@@ -74,6 +74,9 @@ export function createApi(engine: Engine, options: { post?: Post; push?: PushSen
     else if (wallet || !work.take(who(r), 1, site(r) ? 2 : 1)) await engine.pipeline.asked(program)
   }
 
+  /** Reads that are the same for everybody. Whoever asks again hears in a few bytes that nothing changed. */
+  const read = (path: string, run: (r: Request) => Promise<Answer> | Answer, cost?: number) => router.on('GET', path, async r => ({ open: true, ...(await run(r)) }), cost)
+
   router.on('GET', '/', () => ({ body: { name: 'Clavis read API', docs: `${config.siteUrl}/docs/api` } }))
   router.on('GET', '/health', () => ({ body: { ok: true } }), 0)
 
@@ -83,7 +86,7 @@ export function createApi(engine: Engine, options: { post?: Post; push?: PushSen
     return { body: status.body }
   })
 
-  router.on('GET', '/v1/feed', r => {
+  read('/v1/feed', r => {
     const before = r.query.get('before')
     const m = before ? /^(\d{1,12})\.(\d{1,12})$/.exec(before) : null
     if (before && !m) throw new ApiError(400, 'bad-before', 'Use the value of "next" from the page before.')
@@ -97,30 +100,30 @@ export function createApi(engine: Engine, options: { post?: Post; push?: PushSen
       }),
     }
   })
-  router.on('GET', '/v1/changes/:id', async r => {
+  read('/v1/changes/:id', async r => {
     const c = /^\d{1,12}$/.test(r.params.id!) ? view.change(Number(r.params.id)) : null
     if (!c) throw new ApiError(404, 'not-found', 'There is no change with this number.')
     if (c.event.state !== 'ready') await ask(r, c.event.app.program)
     return { body: c }
   })
-  router.on('GET', '/v1/uploads', r => ({ body: { uploads: view.uploads({ used: r.query.get('used') === '1', limit: amount(r, 30, 100) }) } }))
-  router.on('GET', '/v1/bases', r => ({ body: { apps: view.bases(amount(r, 24, 60)) } }), 2)
-  router.on('GET', '/v1/search', r => ({ body: { apps: view.search(r.query.get('q') ?? '', amount(r, 12, 30)) } }))
-  router.on('GET', '/v1/apps', r => {
+  read('/v1/uploads', r => ({ body: { uploads: view.uploads({ used: r.query.get('used') === '1', limit: amount(r, 30, 100) }) } }))
+  read('/v1/bases', r => ({ body: { apps: view.bases(amount(r, 24, 60)) } }), 2)
+  read('/v1/search', r => ({ body: { apps: view.search(r.query.get('q') ?? '', amount(r, 12, 30)) } }))
+  read('/v1/apps', r => {
     const text = r.query.get('ids')
     if (text === null) return { body: { apps: view.popular(amount(r, 24, 100)) } }
     const ids = [...new Set(text.split(',').filter(Boolean))]
     if (ids.length > 100) throw new ApiError(400, 'too-many', 'Ask for at most 100 apps at once.')
     return { body: { apps: ids.map(i => view.summary(address(i))) } }
   })
-  router.on('GET', '/v1/apps/:program', async r => {
+  read('/v1/apps/:program', async r => {
     const program = address(r.params.program)
     const known = await ask(r, program).then(() => view.detail(program))
     if (!known) throw new ApiError(404, 'not-found', 'There is no app with an upgrade loader at this address.')
     return { body: known }
   }, 2)
-  router.on('GET', '/v1/apps/:program/changes', r => ({ body: view.feed({ program: address(r.params.program), limit: amount(r, 30, 100) }) }))
-  router.on('GET', '/v1/apps/:program/compare', async r => {
+  read('/v1/apps/:program/changes', r => ({ body: view.feed({ program: address(r.params.program), limit: amount(r, 30, 100) }) }))
+  read('/v1/apps/:program/compare', async r => {
     const program = address(r.params.program)
     const from = Number(r.query.get('from'))
     const to = Number(r.query.get('to') ?? view.summary(program).slot)
@@ -133,7 +136,7 @@ export function createApi(engine: Engine, options: { post?: Post; push?: PushSen
     return { body: { app: view.label(program), from: info(from), to: info(to), level: x.level, explanation: x.explanation, comparison: view.comparison(x.comparison), between } }
   }, 5)
   for (const [path, svg] of [['/v1/badge/:program.svg', true], ['/v1/badge/:program', false]] as const)
-    router.on('GET', path, r => {
+    read(path, r => {
       const a = view.summary(address(r.params.program))
       return svg ? { text: badgeSvg(a, now(), r.query.get('theme') === 'dark'), type: 'image/svg+xml; charset=utf-8', keep: 300 } : { body: { program: a.program, text: badgeText(a, now()) }, keep: 300 }
     })
@@ -180,7 +183,7 @@ export function createApi(engine: Engine, options: { post?: Post; push?: PushSen
     return { body: await relay.ask(body) }
   }, 0)
 
-  router.on('GET', '/v1/teams/:id', r => {
+  read('/v1/teams/:id', r => {
     const chain = teams.read(r.params.id!)
     if (!chain.length) throw new ApiError(404, 'not-found', 'There is no team lock with this id.')
     return { body: { revisions: chain } }
@@ -203,7 +206,7 @@ export function createApi(engine: Engine, options: { post?: Post; push?: PushSen
     })
   }
 
-  router.on('GET', '/v1/token', () => {
+  read('/v1/token', () => {
     const live = isAddress(config.tokenMint)
     const actions = live ? (db.prepare("select at, kind, amount, signature from keeper_actions where status = 'done' order by id desc limit 50").all() as TokenState['actions']) : []
     const body: TokenState = { live, mint: live ? config.tokenMint : null, supply: live ? getMeta(db, 'token_supply') : null, burned: live ? getMeta(db, 'token_burned') : null, actions, perks: perks.on ? { amount: config.perkAmount } : null }

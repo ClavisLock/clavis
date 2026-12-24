@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { gzipSync } from 'node:zlib'
 import { log, reason } from '../log.ts'
@@ -31,6 +32,8 @@ export interface Answer {
   type?: string
   /** Seconds a browser or proxy may keep it. */
   keep?: number
+  /** The same for everybody. The caller may keep it and ask next time whether it is still the same. */
+  open?: boolean
   headers?: Record<string, string>
 }
 type Handler = (r: Request) => Promise<Answer | null> | Answer | null
@@ -129,10 +132,16 @@ const readBody = (req: IncomingMessage, max: number) =>
     req.on('error', reject)
   })
 
+/** A name for exactly this answer. Weak, because it is sent both packed and unpacked. */
+export const tagOf = (body: string): string => `W/"${createHash('sha256').update(body).digest('base64url').slice(0, 22)}"`
+/** Whether the caller already has this answer. */
+export const has = (sent: string | undefined, tag: string): boolean => (sent ?? '').split(',').some(t => t.trim().replace(/^W\//, '') === tag.slice(2))
+
 const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
-  'access-control-allow-headers': 'content-type, authorization, x-clavis-holder',
+  'access-control-allow-headers': 'content-type, authorization, x-clavis-holder, if-none-match',
+  'access-control-expose-headers': 'etag, retry-after',
   'access-control-max-age': '86400',
 }
 const SAFE = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'", 'cross-origin-resource-policy': 'cross-origin' }
@@ -140,8 +149,19 @@ const SAFE = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-refer
 export function serve(router: Router, options: { trustedProxies: number; allow: (r: Request, cost: number) => number }): Server {
   const server = createServer(async (raw, res) => {
     const send = (a: Answer) => {
-      let body: Buffer | string = a.text ?? JSON.stringify(a.body ?? null)
-      const headers: Record<string, string> = { ...CORS, ...SAFE, 'content-type': a.type ?? 'application/json; charset=utf-8', 'cache-control': a.keep ? `public, max-age=${a.keep}` : 'no-store', vary: 'accept-encoding', ...a.headers }
+      const open = a.open === true && (a.status ?? 200) === 200
+      const text = a.text ?? JSON.stringify(a.body ?? null)
+      let body: Buffer | string = text
+      const headers: Record<string, string> = { ...CORS, ...SAFE, 'content-type': a.type ?? 'application/json; charset=utf-8', 'cache-control': a.keep ? `public, max-age=${a.keep}` : open ? 'no-cache' : 'no-store', vary: 'accept-encoding', ...a.headers }
+      if (open) {
+        headers.etag = tagOf(text)
+        if (has(raw.headers['if-none-match'], headers.etag)) {
+          delete headers['content-type']
+          res.writeHead(304, headers)
+          res.end()
+          return
+        }
+      }
       if (body.length > 1400 && /\bgzip\b/.test(String(raw.headers['accept-encoding'] ?? ''))) {
         body = gzipSync(body, { level: 5 })
         headers['content-encoding'] = 'gzip'

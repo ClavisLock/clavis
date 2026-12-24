@@ -45,6 +45,15 @@ curl --no-buffer --max-time 2 "$CLAVIS_API/v1/stream" || true
 
 `seen` comes when a change is noticed, usually within half a minute. `ready` comes when it is compared and explained.
 
+## Asking again
+
+Answers that are the same for everybody come with an `etag`. Send it back as `if-none-match`, and when nothing changed you get status 304 and an empty body instead of the whole answer. Browsers do this on their own.
+
+```bash
+tag=$(curl -s -o /dev/null -w '%header{etag}' "$CLAVIS_API/v1/bases")
+curl -s -o /dev/null -w '%{http_code}\n' -H "if-none-match: $tag" "$CLAVIS_API/v1/bases"
+```
+
 ## Compare
 
 `compare` answers with status 202 and `{"working":true}` while the engine still puts an older version together. Ask again after a few seconds.
