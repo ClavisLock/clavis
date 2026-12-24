@@ -214,6 +214,33 @@ describe('levels follow the balance', () => {
     expect(moved).toEqual(['0>3', '3>1', '1>3'])
   })
 
+  test('a node that does not search by owner is asked for the usual account', async () => {
+    const b = await bench()
+    const { members } = b.engine.levels
+    b.chain.broken = m => (m === 'getTokenAccountsByOwner' ? Response.json({ jsonrpc: '2.0', id: 1, error: { code: -32010, message: 'not searched here' } }) : null)
+    b.chain.give(ada.wallet, GATE)
+    await b.enter(ada, GATE)
+    expect(members.rank(ada.wallet)).toBe(3)
+    // less in the usual account is no proof that the wallet holds less
+    b.chain.give(ada.wallet, 0)
+    for (let i = 0; i < 3; i++) {
+      later(b.engine, ada.wallet, 90)
+      await members.refresh(ada.wallet)
+    }
+    expect(members.rank(ada.wallet)).toBe(3)
+    // somebody new is asked to come back, and not told that the wallet is empty
+    const at = now()
+    const r = await b.call('POST', '/v1/holder', { wallet: ben.wallet, at, signature: ben.sign(holderSignIn(ben.wallet, at, 'clavislock.app')) })
+    expect([r.status, r.body.error.code]).toEqual([503, 'busy'])
+    // when the search works again, the level follows
+    b.chain.broken = null
+    for (let i = 0; i < 3; i++) {
+      later(b.engine, ada.wallet, 90)
+      await members.refresh(ada.wallet)
+    }
+    expect(members.rank(ada.wallet)).toBe(0)
+  }, 30_000)
+
   test('a node that fails, is behind or lies once takes no level away', async () => {
     const b = await bench()
     const { members } = b.engine.levels

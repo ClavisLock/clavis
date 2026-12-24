@@ -5,6 +5,7 @@ import { ed25519 } from '@noble/curves/ed25519'
 import { sha256 } from '@noble/hashes/sha256'
 import { SolanaNode } from '../src/chain/node.ts'
 import type { NodeTransaction } from '../src/chain/loader-tx.ts'
+import { ata, TOKEN_2022 } from '../src/token/pump.ts'
 
 const enc = new TextEncoder()
 /** Same name, same address, every time. */
@@ -152,9 +153,9 @@ export class FakeChain {
       case 'getAccountInfo':
         return { context, value: show(p[0], p[1]?.encoding ?? 'base64') }
       case 'getTokenAccountsByOwner':
-        return { context, value: this.tokens.has(p[0]) && p[1]?.mint === this.mint ? [{ pubkey: wallet(`tokens of ${p[0]}`), account: this.tokenInfo(p[0]) }] : [] }
+        return { context, value: this.tokens.has(p[0]) && p[1]?.mint === this.mint ? [{ pubkey: ata(p[0], this.mint, TOKEN_2022), account: this.tokenInfo(p[0]) }] : [] }
       case 'getMultipleAccounts':
-        if (p[1]?.encoding === 'jsonParsed') return { context, value: p[0].map((a: string) => [...this.tokens.keys()].filter(o => wallet(`tokens of ${o}`) === a).map(this.tokenInfo)[0] ?? null) }
+        if (p[1]?.encoding === 'jsonParsed') return { context, value: p[0].map((a: string) => [...this.tokens.keys()].filter(o => ata(o, this.mint, TOKEN_2022) === a).map(this.tokenInfo)[0] ?? null) }
         return { context, value: p[0].map((a: string) => show(a, 'base64')) }
       case 'getSignaturesForAddress': {
         const o = p[1] ?? {}

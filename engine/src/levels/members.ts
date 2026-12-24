@@ -1,10 +1,11 @@
 import { type HolderLevel, holderSignIn, isAddress, LEVEL_NAMES, verifySignature } from '@clavis/core'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { ApiError } from '../api/http.ts'
-import type { SolanaNode } from '../chain/node.ts'
+import { NodeError, type SolanaNode } from '../chain/node.ts'
 import type { Config } from '../config.ts'
 import { type Db, getMeta, now, setMeta } from '../db.ts'
 import { log, reason } from '../log.ts'
+import { ata, TOKEN, TOKEN_2022 } from '../token/pump.ts'
 import { amountsOf, levelsOn, type Rank, rankOf, tableOf } from './table.ts'
 
 const DAY = 86_400
@@ -46,6 +47,8 @@ interface Reading {
   decimals: number
   accounts: string[]
   slot: number
+  /** Only the usual accounts were read, so the wallet may hold more than this. */
+  part?: boolean
 }
 type TokenAccounts = { context?: { slot: number }; value: { pubkey?: string; account: { data: { parsed: { info: { tokenAmount: { amount: string; decimals: number } } } } } }[] }
 
@@ -89,6 +92,7 @@ export class Members {
     const r = await this.read(wallet, 0)
     const old = this.get(wallet)
     const level = rankOf(this.amounts, r.held, r.decimals)
+    if (!level && !old && r.part) throw new ApiError(503, 'busy', 'Solana is busy and your balance could not be read. Try again in a minute.')
     if (!level && !old) throw new ApiError(403, 'not-enough', `This wallet holds less than ${this.amounts[0]!.toLocaleString('en-US')} $CLAVIS.`)
     if (!old) this.db.prepare('insert into members (wallet, created_at, seen_at) values (?, ?, ?)').run(wallet, now(), now())
     this.take(wallet, r)
@@ -124,10 +128,29 @@ export class Members {
   }
 
   private async read(wallet: string, priority: number): Promise<Reading> {
-    const r = await this.node.call<TokenAccounts>('getTokenAccountsByOwner', [wallet, { mint: this.config.tokenMint }, { encoding: 'jsonParsed', commitment: 'confirmed' }], priority)
+    let r: TokenAccounts
+    try {
+      r = await this.node.call<TokenAccounts>('getTokenAccountsByOwner', [wallet, { mint: this.config.tokenMint }, { encoding: 'jsonParsed', commitment: 'confirmed' }], priority)
+    } catch (e) {
+      if (!(e instanceof NodeError)) throw e
+      return this.usual(wallet, priority)
+    }
     if (!Array.isArray(r?.value)) throw new Error('the node sent no balance')
     const amounts = r.value.map(v => v.account.data.parsed.info.tokenAmount)
     return { held: amounts.reduce((n, a) => n + BigInt(a.amount), 0n), decimals: amounts[0]?.decimals ?? this.decimals(), accounts: r.value.flatMap(v => (v.pubkey ? [v.pubkey] : [])), slot: r.context?.slot ?? 0 }
+  }
+  /** Many free nodes do not search by owner. The account a wallet normally keeps the token in has a known address, and that one any node can read. */
+  private async usual(wallet: string, priority: number): Promise<Reading> {
+    const { tokenMint } = this.config
+    const known = JSON.parse(this.get(wallet)?.accounts ?? '[]') as string[]
+    const list = [...new Set([...known, ata(wallet, tokenMint, TOKEN_2022), ata(wallet, tokenMint, TOKEN)])].slice(0, 100)
+    const r = await this.node.call<{ context?: { slot: number }; value: ({ data: { parsed?: { info?: { mint?: string; owner?: string; tokenAmount?: { amount: string; decimals: number } } } } } | null)[] }>('getMultipleAccounts', [list, { encoding: 'jsonParsed', commitment: 'confirmed' }], priority)
+    if (!Array.isArray(r?.value)) throw new Error('the node sent no balance')
+    const own = r.value.flatMap((a, i) => {
+      const info = a?.data?.parsed?.info
+      return info?.tokenAmount && info.mint === tokenMint && info.owner === wallet ? [{ address: list[i]!, ...info.tokenAmount }] : []
+    })
+    return { held: own.reduce((n, a) => n + BigInt(a.amount), 0n), decimals: own[0]?.decimals ?? this.decimals(), accounts: [...new Set([...known, ...own.map(a => a.address)])], slot: r.context?.slot ?? 0, part: true }
   }
   private decimals = () => (this.db.prepare('select max(decimals) n from members').get() as { n: number | null }).n ?? 6
 
@@ -138,6 +161,8 @@ export class Members {
     const t = now()
     if (r.slot && r.slot < m.slot) return void this.db.prepare('update members set tried_at = ? where wallet = ?').run(t, wallet)
     const level = rankOf(this.amounts, r.held, r.decimals)
+    // less was seen, but not everything was looked at
+    if (r.part && level < m.level) return void this.db.prepare('update members set tried_at = ? where wallet = ?').run(t, wallet)
     const known = m.checked_at > 0
     if (known && level < m.level && (m.lower_at === null || t - m.lower_at < SURE)) {
       this.db.prepare('update members set lower_at = coalesce(lower_at, ?), tried_at = ? where wallet = ?').run(t, t, wallet)

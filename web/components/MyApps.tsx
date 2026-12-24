@@ -153,7 +153,7 @@ export function MyApps({ popular }: { popular: AppSummary[] }) {
                 <div className="quiet in"><b>{now.error}</b><p>You can still find an app by name below.</p></div>
               ) : open.length ? (
                 <>
-                  <ul>{open.map(a => <AppRow key={a.program} program={a.program} info={info[a.program]} slot={now!.states[a.program]?.slot ?? null} note={<>{a.direct ? `In ${plural(a.times, 'transaction')}` : `Reached through other apps, ${a.times} times`}{a.last ? <>, last <Ago at={a.last} /></> : null}</>} />)}</ul>
+                  <ul>{open.map(a => <AppRow key={a.program} program={a.program} info={info[a.program]} slot={now!.states[a.program]?.slot ?? null} note={<>{a.direct ? `In ${plural(a.times, 'transaction')}` : `Reached through other apps, ${plural(a.times, 'time')}`}{a.last ? <>, last <Ago at={a.last} /></> : null}</>} />)}</ul>
                   <div className="allbar">
                     <button className="btn btn-ink" disabled={!!all && all.done < all.of} onClick={() => void approveAll()}>{all && all.done < all.of ? `Approving ${all.done + 1} of ${all.of}` : `Approve all ${open.length} as they are today`}</button>
                     <p>{all?.failed.length ? `Not approved, try these again: ${all.failed.join(', ')}` : 'Each one is read from two Solana nodes. You can change the rules later.'}</p>

@@ -14,7 +14,7 @@ const PER_SECOND = 1_500_000
 const TIMEOUT: Record<string, number> = { getProgramAccounts: 90_000, getBlock: 45_000, getAccountInfo: 45_000, default: 20_000 }
 
 /** Questions the second free node does not answer or answers only in part. */
-const FIRST_ONLY = new Set(['getProgramAccounts', 'getSignaturesForAddress', 'getTransaction', 'getBlock'])
+const FIRST_ONLY = new Set(['getProgramAccounts', 'getSignaturesForAddress', 'getTransaction', 'getBlock', 'getTokenAccountsByOwner'])
 
 export class NodeError extends Error {
   override name = 'NodeError'

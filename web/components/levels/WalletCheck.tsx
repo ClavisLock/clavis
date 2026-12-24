@@ -21,7 +21,7 @@ function Row({ app: a, info, since, slot, mine }: { app: UsedApp; info?: AppSumm
   const lately = !!info?.deployedAt && info.deployedAt > since
   return (
     <li className={`wrow${lately ? ' lately' : ''}`}>
-      <div className="who"><AppName app={{ program: a.program, name: info?.name ?? null, nameFrom: null }} /><p>{a.direct ? `In ${plural(a.times, 'transaction')}` : `Reached through other apps, ${a.times} times`}{a.last ? <>, last <Ago at={a.last} /></> : null}</p></div>
+      <div className="who"><AppName app={{ program: a.program, name: info?.name ?? null, nameFrom: null }} /><p>{a.direct ? `In ${plural(a.times, 'transaction')}` : `Reached through other apps, ${plural(a.times, 'time')}`}{a.last ? <>, last <Ago at={a.last} /></> : null}</p></div>
       <div className="cell2"><span className="label">Can be changed by</span><Holder holder={info?.key ?? null} small /></div>
       <div className="cell2"><span className="label">Code last changed</span><b>{info?.deployedAt ? <Ago at={info.deployedAt} /> : 'Being read'}</b>{!!info?.openUploads && <small><Link href={`/apps/${a.program}#uploads`}>New code waits</Link></small>}</div>
       <div className="acts">{lately && info?.last?.kind === 'change' && <Link className="btn btn-line sm" href={`/changes/${info.last.id}`}>What changed</Link>}{mine ? <span className="stat ok">Locked</span> : <ApproveButtons program={a.program} name={info?.name ?? null} slot={slot} small />}</div>
