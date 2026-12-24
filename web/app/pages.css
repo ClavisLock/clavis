@@ -614,3 +614,53 @@ footer nav b{font-family:var(--mono);font-size:11.5px;letter-spacing:.09em;text-
 .quiet+.h2s{margin-top:64px}
 @media(max-width:900px){.told{grid-template-columns:minmax(0,1fr)}.told li{padding-bottom:18px}}
 .chips.mono-c code{font-family:var(--mono);font-size:12.5px;background:var(--paper);border:1px solid var(--line-2);border-radius:2px;padding:3px 8px}
+
+/* ---------- roadmap: one long key down the page, a cut and a pin for every step ---------- */
+.rm{--kw:112px;--key:var(--cypress);--sheen:var(--cypress-2)}
+html[data-theme="dark"] .rm{--key:var(--cypress-2);--sheen:var(--cypress-3)}
+.band.tight.rm{padding-bottom:0}
+.rm-row{display:grid;grid-template-columns:216px minmax(0,4fr) minmax(0,7fr);column-gap:48px;scroll-margin-top:24px}
+.rm-t{padding:44px 0 64px}
+.rm-t .mut{font-size:17px;line-height:1.5;max-width:24em;text-wrap:pretty}
+.rm-t .label{margin-bottom:14px}
+.rm-t .cta{margin-top:26px}
+.rm-p{display:grid;grid-template-columns:1fr 1fr;gap:30px 40px;padding:44px 0 64px;align-content:start}
+.rm-p h3{font-size:22px;margin-bottom:7px}
+.rm-p h3 a{border-bottom:1px solid var(--line)}.rm-p h3 a:hover{border-color:var(--ink)}
+.rm-p p{font-size:15.5px;line-height:1.5;color:var(--muted);text-wrap:pretty}
+.rm-row+.rm-row .rm-t,.rm-row+.rm-row .rm-p,ol>.rm-row:first-child .rm-t,ol>.rm-row:first-child .rm-p{border-top:1px solid var(--line)}
+.rm-key{position:relative}
+.rm-key::after{content:"";position:absolute;left:calc(var(--kw) + 22px);top:0;bottom:0;width:1px;background:var(--saffron)}
+.now .rm-key::after{top:auto;height:1px;bottom:0}
+.rm .blade{position:absolute;left:0;top:-1px;bottom:0;width:var(--kw);background:linear-gradient(90deg,transparent 13px,rgba(0,0,0,.3) 13px 15px,var(--sheen) 15px 17px,transparent 17px 23px,rgba(0,0,0,.24) 23px 24px,var(--sheen) 24px 26px,transparent 26px),var(--key)}
+ol .blade{--y:78px;--d:calc(var(--kw) - var(--cut));clip-path:polygon(0 0,100% 0,100% calc(var(--y) - 15px - var(--d)),var(--cut) calc(var(--y) - 15px),var(--cut) calc(var(--y) + 15px),100% calc(var(--y) + 15px + var(--d)),100% 100%,0 100%)}
+.rm .pin{position:absolute;top:61px;height:32px;left:calc(var(--cut) + 1px);right:0;display:flex;gap:2px}
+.rm .pin i{display:block;height:100%;background:linear-gradient(180deg,#CFC19D,#F4EBD3 24%,#B9AB87 72%,#8E8262)}
+.rm .pin i:first-child{flex:none;width:calc(var(--kw) + 21px - var(--cut));clip-path:polygon(10px 0,100% 0,100% 100%,10px 100%,0 68%,0 32%)}
+.rm .pin i:last-child{flex:1;background:linear-gradient(90deg,transparent 30%,rgba(0,0,0,.5) 30% 34%,transparent 34% 64%,rgba(0,0,0,.5) 64% 68%,transparent 68%),linear-gradient(180deg,#2B332D,#59665C 24%,#222923 72%,#121613);border-radius:0 2px 2px 0}
+.js .rm .pin[data-r]{transform:translateX(34px)}
+.js .rm .pin[data-r].in{transform:none}
+.now .bow{position:absolute;left:0;top:0;bottom:0;width:calc(var(--kw) + 40px);background:var(--key);border-radius:5px 34px 34px 0;color:#EFE8D6;display:grid;place-items:center}
+.now .bow svg{width:66px}
+.end .rm-key{min-height:300px}
+.rm-row.end{grid-template-columns:216px minmax(0,1fr)}
+@media (max-width:1100px){
+  .rm-row,.rm-row.end{grid-template-columns:176px minmax(0,1fr);column-gap:36px}
+  .rm-row:not(.end) .rm-key{grid-row:1/3}
+  .rm-t{padding-bottom:0}
+  .rm-row .rm-p{border-top:0!important;padding:28px 0 52px}
+  .end .rm-t{padding-bottom:64px}
+}
+@media (max-width:760px){
+  .rm{--kw:42px}
+  .rm-row,.rm-row.end{grid-template-columns:74px minmax(0,1fr);column-gap:20px}
+  .rm-p{grid-template-columns:minmax(0,1fr);gap:20px}
+  .rm-p h3{font-size:20px}
+  .rm-t,.rm-row .rm-p{padding-top:32px}.rm-row .rm-p{padding:22px 0 42px}
+  .rm-key::after{left:calc(var(--kw) + 9px)}
+  ol .blade{--y:50px;--d:calc(var(--kw) - var(--cut)*.42);clip-path:polygon(0 0,100% 0,100% calc(var(--y) - 8px - var(--d)),calc(var(--cut)*.42) calc(var(--y) - 8px),calc(var(--cut)*.42) calc(var(--y) + 8px),100% calc(var(--y) + 8px + var(--d)),100% 100%,0 100%)}
+  .rm .blade{background:linear-gradient(90deg,transparent 6px,rgba(0,0,0,.3) 6px 7px,var(--sheen) 7px 8px,transparent 8px),var(--key)}
+  .rm .pin{top:40px;height:18px;left:calc(var(--cut)*.42 + 1px)}
+  .rm .pin i:first-child{width:calc(var(--kw) + 8px - var(--cut)*.42);clip-path:polygon(6px 0,100% 0,100% 100%,6px 100%,0 68%,0 32%)}
+  .now .bow{width:62px;border-radius:4px 20px 20px 0}.now .bow svg{width:30px}
+}

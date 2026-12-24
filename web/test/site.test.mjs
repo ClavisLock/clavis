@@ -51,7 +51,7 @@ after(async () => {
 })
 
 const docs = readdirSync(join(root, 'docs/guide')).filter(f => f.endsWith('.md') && f !== 'index.md').map(f => `/docs/${f.slice(0, -3)}`)
-const pages = () => ['/', '/my-apps', '/check', '/teams', '/alerts', '/feed', '/early', '/apps', `/apps/${stack.app}`, '/built-on', '/extension', '/agents', '/docs', ...docs, '/token', '/status', '/risk', '/terms', '/privacy']
+const pages = () => ['/', '/my-apps', '/check', '/teams', '/alerts', '/feed', '/early', '/apps', `/apps/${stack.app}`, '/built-on', '/extension', '/agents', '/docs', ...docs, '/roadmap', '/token', '/status', '/risk', '/terms', '/privacy']
 const withWallet = async (path, clean = true) => {
   const p = await browser.page()
   if (clean) {
@@ -89,6 +89,14 @@ test('every page answers, with its own title, a strict policy and plain words', 
     assert.doesNotMatch(text, /undefined|\bNaN\b|\[object/, path)
   }
   assert.equal(titles.size, pages().length, 'two pages share a title')
+})
+
+test('the roadmap is in the header, and every step on it has four parts', async () => {
+  const html = await (await fetch(`${site}/roadmap`)).text()
+  assert.match(/<header[\s\S]*?<\/header>/.exec(html)[0], /href="\/roadmap"/)
+  const steps = html.split('<li id="').slice(1)
+  assert.equal(steps.length, 10)
+  for (const s of steps) assert.equal((s.split('</ul>')[0].match(/<h3>/g) ?? []).length, 4, s.slice(0, 30))
 })
 
 test('addresses that do not exist say so', async () => {

@@ -7,7 +7,7 @@
 
 <br><br>
 
-**[How it works](#one-transaction) · [The 81 bytes](#the-81-bytes) · [What changed](#what-changed-in-plain-english) · [Use it](#use-it) · [Limits](#what-it-does-not-do) · [Run it](#run-it) · [Docs](docs/guide/start.md)**
+**[How it works](#one-transaction) · [The 81 bytes](#the-81-bytes) · [What changed](#what-changed-in-plain-english) · [Use it](#use-it) · [Limits](#what-it-does-not-do) · [Run it](#run-it) · [Roadmap](https://clavislock.app/roadmap) · [Docs](docs/guide/start.md)**
 
 [![Site](https://img.shields.io/badge/clavislock.app-1E3228?style=flat)](https://clavislock.app)
 [![X](https://img.shields.io/badge/@ClavisLock-171915?style=flat&logo=x&logoColor=F6F1E5)](https://x.com/ClavisLock)
