@@ -10,7 +10,7 @@ import { parse as parseYaml } from 'yaml'
 import { parseLockFile } from '../packages/core/dist/index.js'
 
 const root = new URL('..', import.meta.url).pathname
-const REAL = 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4'
+const REAL = /JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4|6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P/g
 const pages = [...readdirSync(join(root, 'docs/guide')).filter(f => f.endsWith('.md')).map(f => `docs/guide/${f}`), 'README.md', 'packages/sdk/README.md', 'packages/mcp/README.md', 'packages/python/README.md', 'action/README.md', 'extension/README.md', 'engine/README.md']
 const blocks = pages.flatMap(page => {
   let text = ''

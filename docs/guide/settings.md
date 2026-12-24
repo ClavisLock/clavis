@@ -23,8 +23,8 @@ When a setting changes, your lock is shut. You see the old value next to the new
 ## On the command line
 
 ```bash
-clavis settings JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4
-clavis approve JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4 --settings --yes
+clavis settings 6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P
+clavis approve 6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P --settings --yes
 clavis check
 ```
 
@@ -36,7 +36,7 @@ An app you approved with its settings keeps them when you approve a new version.
 import { Clavis } from 'clavis-sdk'
 
 const clavis = new Clavis()
-await clavis.approve('JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4', { settings: true })
+await clavis.approve('6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P', { settings: true })
 
 const result = await clavis.lock(transaction)
 if (result.ok) console.log(result.settings.locked)
@@ -47,7 +47,7 @@ else console.log(result.message)
 from clavis_sdk import Clavis
 
 clavis = Clavis()
-clavis.approve("JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4", settings=True)
+clavis.approve("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P", settings=True)
 print(clavis.lock(transaction).settings)
 ```
 
@@ -57,7 +57,7 @@ Clavis reads the settings of the apps people use most every minute, and those of
 
 ```bash
 curl "$CLAVIS_API/v1/feed?kinds=settings&limit=5"
-curl "$CLAVIS_API/v1/apps/JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4/settings"
+curl "$CLAVIS_API/v1/apps/6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P/settings"
 ```
 
 ## Where the values come from
