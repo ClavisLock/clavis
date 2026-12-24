@@ -63,7 +63,9 @@ const withWallet = async (path, clean = true) => {
   const go = p.go
   p.go = async url => {
     await go(url)
-    await p.until(`Object.keys(document.querySelector('header a') ?? {}).some(k => k.startsWith('__react'))`)
+    // a slow computer shows a button before it works, so wait for each of them, and then for the wallets to be found
+    await p.until(`[...document.querySelectorAll('header a, main button, main input, main textarea')].every(e => Object.keys(e).some(k => k.startsWith('__react')))`)
+    await p.run('new Promise(r => requestIdleCallback(() => requestIdleCallback(r)))')
   }
   await p.go(site + path)
   return p
