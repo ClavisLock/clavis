@@ -57,7 +57,7 @@ export function Check() {
       )}
       {apps.length > 0 && (
         <div className="panel">
-          <div className="c-bar"><span>{plural(apps.length, 'app')} in it can change</span>{fixed > 0 && <span>{plural(fixed, 'more')} can never change</span>}</div>
+          <div className="c-bar"><span>{plural(apps.length, 'app')} in it can change</span>{fixed > 0 && <span>{fixed} more can never change</span>}</div>
           <ul>
             {apps.map((a, i) => {
               const mine = approved(a)
