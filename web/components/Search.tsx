@@ -6,7 +6,7 @@ import { api } from '@/lib/client'
 import { short } from '@/lib/format'
 
 /** Finds apps by name or address. Arrow keys and enter work. */
-export function SearchBox({ large }: { large?: boolean }) {
+export function SearchBox({ large, to = '/apps' }: { large?: boolean; /** Where an app opens. */ to?: string }) {
   const router = useRouter()
   const [text, setText] = useState('')
   const [hits, setHits] = useState<{ for: string; list: AppLabel[]; failed?: boolean } | null>(null)
@@ -24,7 +24,7 @@ export function SearchBox({ large }: { large?: boolean }) {
   const list = show ? hits.list : []
   const go = (program: string) => {
     setText('')
-    router.push(`/apps/${program}`)
+    router.push(`${to}/${program}`)
   }
   return (
     <form className={`find${large ? ' large' : ''}`} role="search" onSubmit={e => { e.preventDefault(); const a = list[at]?.program ?? (isAddress(q) ? q : null); if (a) go(a) }}>

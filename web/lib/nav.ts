@@ -16,6 +16,7 @@ export const GROUPS = {
     ['/check', 'Check a transaction'],
     ['/teams', 'Team locks'],
     ['/alerts', 'Alerts'],
+    ['/phone', 'Phone app'],
   ],
   watch: [
     ['/feed', 'Live feed'],
@@ -46,7 +47,7 @@ export const GROUPS = {
 export type Group = keyof typeof GROUPS
 
 export const FOOTER: readonly (readonly [string, readonly (readonly [string, string])[]])[] = [
-  ['Use it', [['/my-apps', 'My apps'], ['/wallet', 'Wallet check'], ['/check', 'Check a transaction'], ['/teams', 'Team locks'], ['/alerts', 'Alerts'], ['/extension', 'Extension']]],
+  ['Use it', [['/my-apps', 'My apps'], ['/wallet', 'Wallet check'], ['/check', 'Check a transaction'], ['/teams', 'Team locks'], ['/alerts', 'Alerts'], ['/extension', 'Extension'], ['/phone', 'Phone app']]],
   ['Watch', [['/feed', 'Live feed'], ['/early', 'Early warning'], ['/apps', 'All apps'], ['/built-on', 'Built on each other']]],
   ['Holders', [['/token', 'Token and levels'], ['/holder', 'Your level'], ['/radar', 'Launch radar'], ['/votes', 'Votes'], ['/wall', 'Keystone wall']]],
   ['Build', [['/docs', 'Docs'], ['/agents', 'AI agents'], ['/docs/api', 'API'], ['/roadmap', 'Roadmap'], ['/status', 'Status']]],

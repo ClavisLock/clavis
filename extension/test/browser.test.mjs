@@ -10,7 +10,7 @@ import { createInterface } from 'node:readline'
 import { after, before, test } from 'node:test'
 import { build } from 'esbuild'
 import { ed25519 } from '@noble/curves/ed25519.js'
-import { base58encode, makeApproval, newTeam, nextRevision, parseTransaction, readChecks, serializeTransaction, teamId, teamMessage, writeLockFile } from '../../packages/core/dist/index.js'
+import { base58encode, makeApproval, newTeam, nextRevision, parseTransaction, readChecks, serializeTransaction, SyncKey, teamId, teamMessage, writeLockFile } from '../../packages/core/dist/index.js'
 import { findChrome, openBrowser, sleep } from '../../scripts/browser.mjs'
 
 const root = new URL('../..', import.meta.url).pathname
@@ -331,7 +331,7 @@ test('the Clavis site can offer its list, and the person says yes in the extensi
   const a = await (await fetch(`${stack.api}/v1/apps/${stack.second}`)).json()
   const lockFile = writeLockFile({ apps: [makeApproval({ program: stack.second, slot: a.slot, codeHash: a.codeHash, authority: null }, { name: 'Second app' })] })
   const here = await page.run(`new Promise(r => { addEventListener('message', e => e.data?.clavis === 'extension-here' && r(e.data)); postMessage({ clavis: 'extension-there' }, location.origin) })`)
-  assert.equal(here.version, '0.1.0')
+  assert.equal(here.version, '0.2.0')
   await page.run(`postMessage({ clavis: 'take-approvals', lockFile: ${JSON.stringify(lockFile)} }, location.origin)`)
   const w = await ask()
   assert.match(await w.text(), /Take over 1 approved app[\s\S]*Second app/)
@@ -382,6 +382,56 @@ test('a team list counts, follows its members and refuses a list that was tamper
   assert.equal(r.ok, false)
   await inside('chrome.storage.local.clear()')
   await inside(`chrome.storage.local.set({ approvals: ${JSON.stringify(writeLockFile({ apps: first.approvals }))} })`)
+})
+
+test('one list with the phone: taken over from the site, asked for before a lock, and ended', { skip }, async () => {
+  await fresh()
+  const key = SyncKey.create()
+  const url = `${stack.api}/v1/sync/${key.id}`
+  const save = async box => (await fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(box) })).status
+  const slot = await slotOf(stack.app)
+  const code = (await (await fetch(`${stack.api}/v1/apps/${stack.app}`)).json()).codeHash
+  assert.equal(await save(await key.close([], 1)), 200)
+  // the site hands the code over, and the person says yes in a window of the extension
+  await page.run(`postMessage({ clavis: 'take-sync', code: '${key.code}' }, location.origin)`)
+  const w = await ask()
+  assert.match(await w.text(), /Keep one list/)
+  await picture(w, 'one-list')
+  await w.click('Share the list')
+  await w.until(`/Your devices have one list/.test(document.body.innerText)`)
+  await w.close()
+  const until = async (what, why) => { for (let i = 0; i < 80; i++) { if (await what()) return; await sleep(100) } assert.fail(why) }
+  await until(async () => (await inside(`chrome.storage.local.get('sync').then(s => s.sync?.at ?? 0)`)) > 0, 'the extension did not join')
+  // approved on the phone a moment later: no window here, the newest list is asked for before the transaction is locked
+  assert.equal(await save(await key.close([makeApproval({ program: stack.app, slot, codeHash: code, authority: null }, { name: 'Memo app' })], 2)), 200)
+  await sleep(10_200)
+  await start('one', 'v0', stack.transaction)
+  const r = await outcome()
+  assert.equal(r.ok, true, r.message)
+  assert.deepEqual(locks(r.value.signed), [slot])
+  await noWindow()
+  // approved here, there on the phone
+  await start('one', 'v0', stack.both)
+  const w2 = await ask()
+  await w2.click('Approve')
+  assert.equal((await outcome()).ok, true)
+  await until(async () => (await key.open(await (await fetch(url)).json()))?.length === 2, 'the approval did not reach the shared list')
+  // ended on the phone: the list stays here, and nothing is sent any more
+  const { seq } = await (await fetch(url)).json()
+  assert.equal(await save(key.end(seq + 1)), 200)
+  const id = (await browser.targets()).find(t => t.type === 'service_worker' && t.url.endsWith('/worker.js')).url.split('/')[2]
+  const p = await browser.page(`chrome-extension://${id}/options.html`)
+  await p.run(`chrome.runtime.sendMessage({ type: 'sync', ask: 'round' })`)
+  assert.deepEqual(await p.run(`chrome.storage.local.get('sync')`), {})
+  assert.match(await p.run(`chrome.storage.local.get('approvals').then(s => JSON.stringify(s))`), new RegExp(stack.second))
+  // and a new code can be made here
+  await p.go(`chrome-extension://${id}/options.html`)
+  await p.click('Show the code')
+  await p.until(`!!document.querySelector('.phone canvas')`)
+  await picture(p, 'your-phone')
+  await p.close()
+  await inside(`chrome.storage.local.remove(['sync', 'syncError'])`)
+  await inside(`chrome.storage.local.set({ approvals: ${JSON.stringify(writeLockFile({ apps: [makeApproval({ program: stack.app, slot, codeHash: code, authority: null }, { name: 'Memo app' })] }))} })`)
 })
 
 test('it does not matter which extension starts first', { skip }, async () => {

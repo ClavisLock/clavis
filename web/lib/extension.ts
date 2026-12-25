@@ -17,3 +17,5 @@ export function useExtension(): string | null {
 /** Hands approvals to the extension. It opens its own window and asks before it takes them. */
 export const giveToExtension = (lockFile: string) => postMessage({ clavis: 'take-approvals', lockFile }, location.origin)
 export const giveTeam = (id: string) => postMessage({ clavis: 'take-team', id }, location.origin)
+/** The extension joins the list that is shared with the phone, after it asked in its own window. */
+export const giveSync = (code: string) => postMessage({ clavis: 'take-sync', code }, location.origin)

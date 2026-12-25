@@ -38,9 +38,10 @@ async function ask(a: PageAsk) {
   }
 }
 
-function fromOwnSite(m: { clavis?: string; lockFile?: unknown; id?: unknown }) {
+function fromOwnSite(m: { clavis?: string; lockFile?: unknown; id?: unknown; code?: unknown }) {
   const send = (h: Handover) => void chrome.runtime.sendMessage({ type: 'handover', ...h })
   if (m.clavis === 'extension-there') window.postMessage({ clavis: 'extension-here', version: chrome.runtime.getManifest().version }, location.origin)
   if (m.clavis === 'take-approvals' && typeof m.lockFile === 'string' && m.lockFile.length < 1_000_000) send({ kind: 'approvals', lockFile: m.lockFile })
   if (m.clavis === 'take-team' && typeof m.id === 'string' && /^[0-9a-f]{64}$/.test(m.id)) send({ kind: 'team', id: m.id })
+  if (m.clavis === 'take-sync' && typeof m.code === 'string' && /^[A-Za-z0-9_-]{43}$/.test(m.code)) send({ kind: 'sync', code: m.code })
 }

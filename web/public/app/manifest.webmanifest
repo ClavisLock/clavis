@@ -1,0 +1,21 @@
+{
+  "id": "/app",
+  "name": "Clavis",
+  "short_name": "Clavis",
+  "description": "A lock for Solana apps. Approve an app as it is today. If its code changes, your next transaction stops.",
+  "start_url": "/app/home",
+  "scope": "/app/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ECE4D2",
+  "theme_color": "#ECE4D2",
+  "icons": [
+    { "src": "/app/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/app/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/app/icon-mask.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Swap", "url": "/app/swap" },
+    { "name": "News", "url": "/app/news" }
+  ]
+}

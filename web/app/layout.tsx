@@ -1,7 +1,8 @@
 import type { Metadata, Viewport } from 'next'
 import { headers } from 'next/headers'
 import { Footer } from '@/components/Footer'
-import { Header, Reveal } from '@/components/Chrome'
+import { Around, Header, Reveal } from '@/components/Chrome'
+import { InStep } from '@/components/InStep'
 import { WalletProvider } from '@/components/Wallet'
 import { SITE } from '@/lib/config'
 import './site.css'
@@ -30,10 +31,11 @@ export default async function Layout({ children }: { children: React.ReactNode }
       </head>
       <body>
         <WalletProvider>
-          <Header />
+          <Around><Header /></Around>
           <main id="top">{children}</main>
-          <Footer />
+          <Around><Footer /></Around>
           <Reveal />
+          <InStep />
         </WalletProvider>
       </body>
     </html>

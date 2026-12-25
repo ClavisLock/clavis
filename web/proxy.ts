@@ -27,4 +27,4 @@ export function proxy(request: NextRequest) {
   return response
 }
 
-export const config = { matcher: [{ source: '/((?!_next/static|_next/image|photos|fonts|icon|sw.js|clavis-extension.zip).*)', missing: [{ type: 'header', key: 'next-router-prefetch' }] }] }
+export const config = { matcher: [{ source: '/((?!_next/static|_next/image|photos|fonts|icon|sw.js|app/sw.js|app/manifest.webmanifest|app/icon|app/badge|clavis-extension.zip).*)', missing: [{ type: 'header', key: 'next-router-prefetch' }] }] }

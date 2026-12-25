@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Clavis",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A lock for Solana apps. Your transactions only run the code you approved.",
   "minimum_chrome_version": "120",
   "icons": { "16": "icon-16.png", "32": "icon-32.png", "48": "icon-48.png", "128": "icon-128.png" },

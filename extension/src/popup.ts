@@ -1,8 +1,9 @@
-import type { AppStatus, Approval } from 'clavis-sdk'
+import { type AppStatus, type Approval, sameApprovals } from 'clavis-sdk'
 import { approveShown } from './approve.ts'
 import { ago, brand, draw, h, link } from './dom.ts'
 import { short, SITE, type SiteMode } from './shared.ts'
 import { changeSettings, openClavis, ownApprovals, removeApproval, settings } from './store.ts'
+import { askSync, syncView } from './sync.ts'
 
 const rule = (a: Approval) => (a.rule.code === 'exact' ? 'This code only' : a.rule.code === 'wait' ? `New code after ${Math.round(a.rule.waitSeconds! / 3600)} hours` : 'Any code') + (a.rule.key ? ', same key' : '') + (a.settings ? ', same settings' : '')
 const fine = (s: AppStatus) => s.status === 'same' || s.status === 'accepted'
@@ -77,3 +78,10 @@ async function show() {
   }
 }
 void show()
+// the phone may have approved something since
+void syncView().then(async s => {
+  if (!s.on) return
+  const before = await ownApprovals().catch(() => [])
+  await askSync('round').catch(() => {})
+  if (!sameApprovals(before, await ownApprovals().catch(() => []))) await show()
+})

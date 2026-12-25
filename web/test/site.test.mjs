@@ -68,7 +68,7 @@ const pictures = async (p, name, at = 'body') => {
 }
 
 const docs = readdirSync(join(root, 'docs/guide')).filter(f => f.endsWith('.md') && f !== 'index.md').map(f => `/docs/${f.slice(0, -3)}`)
-const pages = () => ['/', '/my-apps', '/check', '/teams', '/alerts', '/feed', '/early', '/apps', `/apps/${stack.app}`, '/built-on', '/wallet', '/radar', '/votes', '/wall', '/holder', '/holder/wallets', '/holder/tests', '/extension', '/agents', '/docs', ...docs, '/roadmap', '/token', '/status', '/risk', '/terms', '/privacy']
+const pages = () => ['/', '/my-apps', '/check', '/teams', '/alerts', '/feed', '/early', '/apps', `/apps/${stack.app}`, '/built-on', '/wallet', '/radar', '/votes', '/wall', '/holder', '/holder/wallets', '/holder/tests', '/extension', '/phone', '/agents', '/docs', ...docs, '/roadmap', '/token', '/status', '/risk', '/terms', '/privacy']
 const withWallet = async (path, clean = true) => {
   const p = await browser.page()
   if (clean) {
@@ -264,6 +264,186 @@ test('settings are shown and approved, a changed one shuts the gate, and the pag
   await p.until(`/settings changed[\\s\\S]*trade fee went from 0.3% to 5%/i.test(document.querySelector('.erows')?.innerText ?? '')`)
   await pictures(p, 'feed', '.panel')
   await p.close()
+})
+
+// ---- the phone app ----
+
+const PHONE = ['home', 'news', 'swap', 'settings', 'link', 'wallet']
+/** A page on another device: a storage of its own, and the size of a phone. `script` runs before the page does. */
+const phonePage = async (path, script) => {
+  const p = await browser.page('about:blank', true)
+  await p.phone(375, 812)
+  if (script) await p.send('Page.addScriptToEvaluateOnNewDocument', { source: script })
+  await p.go(`${site}/app/${path}`)
+  return p
+}
+const listOf = p => p.run(`JSON.parse(localStorage.getItem('clavis-approvals') ?? '{"apps":[]}').apps.map(a => [a.program, a.slot])`)
+
+test('the phone app has its own frame, a manifest, a worker, and fits every phone', { skip }, async () => {
+  const r = await fetch(`${site}/app`, { redirect: 'manual' })
+  assert.equal(new URL(r.headers.get('location'), site).pathname, '/app/home')
+  const manifest = await (await fetch(`${site}/app/manifest.webmanifest`)).json()
+  assert.equal(manifest.start_url, '/app/home')
+  assert.equal(manifest.scope, '/app/')
+  for (const i of manifest.icons) assert.equal((await fetch(site + i.src)).headers.get('content-type'), 'image/png', i.src)
+  assert.match((await fetch(`${site}/app/home`)).headers.get('permissions-policy'), /camera=\(self\)/)
+  assert.match((await fetch(`${site}/apps`)).headers.get('permissions-policy'), /camera=\(\)/)
+  const p = await phonePage('home')
+  for (const path of [...PHONE, `apps/${stack.app}`])
+    for (const width of [320, 375, 430]) {
+      p.problems.length = 0
+      await p.phone(width, 800)
+      await p.go(`${site}/app/${path}`)
+      await p.until(`!!document.querySelector('.pbar')`)
+      await sleep(150)
+      assert.ok((await p.run('document.documentElement.scrollWidth')) <= width, `/app/${path} is wider than ${width}`)
+      assert.equal(await p.run(`document.querySelectorAll('footer, header.top').length`), 0)
+      assert.deepEqual(p.problems, [], path)
+    }
+  assert.equal(await p.until(`navigator.serviceWorker.getRegistration('/app/home').then(r => r?.scope)`), `${site}/app/`)
+  await p.close()
+})
+
+test('one list on a computer and a phone: scanned once, changed on both, ended for both', { skip, timeout: 90_000 }, async () => {
+  const sent = []
+  browser.onEvent(d => d.method === 'Network.requestWillBeSent' && d.params.request.method === 'PUT' && sent.push(d.params.request.postData ?? ''))
+  const pc = await withWallet(`/apps/${stack.app}`)
+  await pc.send('Network.enable')
+  await pc.click('Approve')
+  await pc.until(`JSON.parse(localStorage.getItem('clavis-approvals') ?? '{"apps":[]}').apps.length === 1`)
+  await pc.go(`${site}/my-apps`)
+  await pc.click('Show the code')
+  await pc.until(`!!document.querySelector('.share .qr')`)
+  const code = JSON.parse(await pc.run(`localStorage.getItem('clavis-sync')`)).code
+  await pictures(pc, 'share', '#phone')
+
+  // the picture on the screen really holds the code
+  const { default: read } = await import('jsqr')
+  const shot = await pc.run(`(async () => { const s = document.querySelector('.share .qr'); const i = new Image(); i.src = 'data:image/svg+xml;base64,' + btoa(new XMLSerializer().serializeToString(s).replace('<svg ', '<svg width="600" height="600" ')); await i.decode(); const c = document.createElement('canvas'); c.width = c.height = 600; const g = c.getContext('2d'); g.drawImage(i, 0, 0); return [...g.getImageData(0, 0, 600, 600).data].filter((_, k) => k % 4 === 0) })()`)
+  const rgba = new Uint8ClampedArray(shot.length * 4)
+  shot.forEach((v, i) => rgba.set([v, v, v, 255], i * 4))
+  assert.equal((read.default ?? read)(rgba, 600, 600).data, `${site}/app/link#${code}`)
+
+  // an iPhone in Safari is sent to the home screen first, and can stay in the browser
+  const phone = await phonePage(`link#${code}`)
+  await phone.click('Use it in this browser instead')
+  assert.equal(await phone.run('location.hash'), '', 'the code must not stay in the address')
+  await phone.click('Share the list')
+  await phone.until(`location.pathname === '/app/home' && /every gate is open/i.test(document.body.innerText)`)
+  assert.deepEqual(await listOf(phone), await listOf(pc))
+
+  // approved on the phone, there on the computer
+  await phone.go(`${site}/app/apps/${stack.second}`)
+  await phone.click('Approve')
+  await pc.until(`(dispatchEvent(new Event('focus')), JSON.parse(localStorage.getItem('clavis-approvals')).apps.length === 2)`)
+  // taken off on the computer, gone from the phone
+  await pc.run(`[...document.querySelectorAll('.lrow')].find(r => r.textContent.includes(${JSON.stringify(stack.second.slice(0, 4))})).querySelector('.quiet-l').click()`)
+  await phone.until(`(dispatchEvent(new Event('focus')), JSON.parse(localStorage.getItem('clavis-approvals')).apps.length === 1)`)
+
+  // what went out holds no app
+  assert.ok(sent.length > 0, 'nothing was sent')
+  for (const body of sent) assert.ok(!body.includes(stack.app) && !body.includes(code), 'the list or its code went out in the open')
+
+  await pc.click('Stop sharing')
+  await pc.click('On all of them')
+  await pc.until(`localStorage.getItem('clavis-sync') === null`)
+  await phone.until(`(dispatchEvent(new Event('focus')), localStorage.getItem('clavis-sync') === null)`)
+  assert.equal((await listOf(phone)).length, 1, 'the list itself stays')
+  const late = await phonePage(`link#${code}`)
+  await late.click('Use it in this browser instead')
+  await late.click('Share the list')
+  await late.until(`/Sharing was ended|There is no shared list/.test(document.body.innerText)`)
+  await Promise.all([pc, phone, late].map(p => p.close()))
+})
+
+test('on the phone: new code shuts the gate, it is explained, kept shut or approved', { skip, timeout: 90_000 }, async () => {
+  await tell('swap back')
+  await tell('settings {"fee":30}')
+  const p = await phonePage(`apps/${stack.app}`)
+  await p.click('Approve')
+  await p.until(`/The code( and the settings)? (is|are) the ones? you approved/.test(document.body.innerText)`)
+  await tell('swap')
+  await tell('settings {"fee":500}')
+  const e = (await api(`/v1/feed?apps=${stack.app}&kinds=change`)).events[0]
+  // this is where a message leads
+  await p.go(`${site}/app/changes/${e.id}`)
+  await p.until(`document.querySelector('.pdoor .bar.on')?.textContent === 'Code changed' && !!document.querySelector('.expl')`)
+  assert.match(await p.text(), /Your transactions with it stop/)
+  assert.match(await p.text(), /trade fee[\s\S]*0\.3%[\s\S]*5%/i)
+  const at = await p.run(`JSON.parse(JSON.stringify([...document.querySelectorAll('.pact button')].filter(b => b.offsetParent).map(b => b.getBoundingClientRect())))`)
+  assert.equal(at.length, 2)
+  assert.ok(at.every(b => b.top > 0 && b.bottom <= 812 - 60), 'both buttons are on the screen without scrolling')
+  await p.click('Keep it shut')
+  await p.until(`/It stays shut/.test(document.body.innerText)`)
+  await p.go(`${site}/app/home`)
+  await p.until(`/one gate is shut/i.test(document.body.innerText)`)
+  await p.click(await p.run(`document.querySelector('.plist .shut a').textContent.trim()`))
+  await p.click('Approve new version')
+  await p.until(`document.querySelector('.pdoor').dataset.open === '1'`)
+  assert.equal((await listOf(p))[0][1], (await api(`/v1/apps/${stack.app}`)).slot)
+  await p.close()
+})
+
+/** Stands in for Jupiter and for the confirmation of a node. `at` is what the route is built from. */
+const outside = transaction => `(() => {
+  const real = fetch
+  const say = o => Promise.resolve(new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json' } }))
+  window.fetch = (u, i) => {
+    const url = String(u?.url ?? u)
+    if (url.startsWith('https://lite-api.jup.ag/')) {
+      const q = new URL(url)
+      ;(window.asked ??= []).push(q.pathname + q.search)
+      if (q.pathname.endsWith('program-id-to-label')) return say({ ${JSON.stringify(stack.app)}: 'Test pool' })
+      if (q.pathname.endsWith('quote')) { const a = q.searchParams; return say({ inputMint: a.get('inputMint'), outputMint: a.get('outputMint'), inAmount: a.get('amount'), outAmount: '61000000', otherAmountThreshold: String(61000000 - 61000000 * a.get('slippageBps') / 10000), slippageBps: Number(a.get('slippageBps')), priceImpactPct: '0', routePlan: [] }) }
+      if (q.pathname.endsWith('swap')) return say({ swapTransaction: ${JSON.stringify(transaction)} })
+      return say([])
+    }
+    if (String(i?.body).includes('getSignatureStatuses')) return say({ jsonrpc: '2.0', id: 1, result: { value: [{ err: null, confirmationStatus: 'confirmed' }] } })
+    return real(u, i)
+  }
+})()`
+
+test('a swap on the phone goes only through approved apps, and the wallet signs it with the lock inside', { skip, timeout: 90_000 }, async () => {
+  const p = await phonePage('home', outside(stack.transaction))
+  await p.run(`localStorage.setItem('clavis-address', ${JSON.stringify(stack.user)})`)
+  await p.go(`${site}/app/swap`)
+  await p.until(`Object.keys(document.querySelector('#pa')).some(k => k.startsWith('__react'))`)
+  await p.type('#pa', '0.5')
+  await p.until(`/approve the way first/i.test(document.body.innerText)`)
+  assert.equal(await p.run(`document.querySelectorAll('.popen a').length`), 0, 'no wallet before everything on the way is approved')
+  await p.click('Approve')
+  await p.until(`/every gate on the way is open/i.test(document.body.innerText)`)
+  assert.match(await p.run('window.asked.filter(u => u.includes("quote")).at(-1)'), /dexes=Test\+pool|dexes=Test%20pool/, 'the route is asked for approved apps alone')
+  const href = await p.until(`document.querySelector('.popen a[href]')?.href`)
+  assert.match(href, /^https:\/\/phantom\.app\/ul\/browse\//)
+  const inside = decodeURIComponent(href.split('/browse/')[1].split('?ref=')[0])
+  assert.ok(inside.startsWith(`${site}/app/wallet#`))
+
+  // the browser inside the wallet knows nothing but this address
+  const w = await phonePage('home', `${outside(stack.transaction)};${walletScript}`)
+  await w.go(inside)
+  await w.until(`/Swap 0.5 SOL/.test(document.body.innerText)`)
+  await w.click('Connect wallet')
+  await w.click('Sign with the lock on')
+  await w.until(`/Done, with the lock on/.test(document.body.innerText)`)
+  const signed = await w.run('window.__wallet.signed[0]')
+  const slot = (await api(`/v1/apps/${stack.app}`)).slot
+  assert.deepEqual(readChecks(parseTransaction(new Uint8Array(Buffer.from(signed, 'base64')))).filter(c => c.check.kind === 'programData').map(c => c.check.slot), [slot])
+  assert.equal((await tell(`run ${signed}`)).ok, true)
+
+  // the same address after the app got new code: nothing reaches the wallet
+  await tell('swap')
+  const late = await phonePage('home', `${outside(stack.transaction)};${walletScript}`)
+  await late.go(inside)
+  await late.click('Connect wallet')
+  await late.until(`/It cannot be signed like this/.test(document.body.innerText)`)
+  assert.equal(await late.run('window.__wallet.got.length'), 0)
+  assert.equal((await tell(`run ${signed}`)).ok, false, 'the one signed before has to fail now')
+  // an address somebody made up opens nothing
+  await late.go(`${site}/app/home`)
+  await late.go(`${site}/app/wallet#AAAA`)
+  await late.until(`/Nothing to sign here/.test(document.body.innerText)`)
+  await Promise.all([p, w, late].map(x => x.close()))
 })
 
 test('search finds an app by its address and answers a miss', { skip }, async () => {

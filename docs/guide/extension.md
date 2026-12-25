@@ -23,6 +23,10 @@ It reads transactions that sites hand to your wallet. It cannot sign, and it nev
 
 It asks a Solana node about the apps in a transaction, and the Clavis engine what changed in an app that is not the one you approved. You can name your own node in the settings.
 
+## One list with your phone
+
+In the settings of the extension, Your phone shows a code. Scan it with the [phone app](/docs/phone) and both have one list. The list is closed with a key that only your devices have. Before a transaction is locked, the extension asks for the newest list, but it does not wait longer than a few seconds for it.
+
 ## Limits
 
 The extension helps against code that changes behind your back. It does not help against a site that was made to get around it. The window of your wallet stays the last check.

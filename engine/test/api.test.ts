@@ -1,4 +1,4 @@
-import { base58encode, makeApproval, newTeam, nextRevision, teamMessage, type FeedEvent } from '@clavis/core'
+import { base58encode, makeApproval, newTeam, nextRevision, SyncKey, teamMessage, type FeedEvent } from '@clavis/core'
 import { ed25519 } from '@noble/curves/ed25519'
 import { sha256 } from '@noble/hashes/sha256'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -286,6 +286,36 @@ describe('push alerts', () => {
       expect((await send('POST', '/v1/alerts/push', { subscription: { ...subscription, endpoint }, programs: [app] })).status).toBe(400)
     expect((await send('POST', '/v1/alerts/push', { subscription, programs: [] })).body.error.code).toBe('no-apps')
     expect((await send('POST', '/v1/alerts/push', { subscription, programs: ['x'] })).body.error.code).toBe('bad-app')
+  })
+})
+
+describe('one list on several devices', () => {
+  const approval = makeApproval({ program: app, slot: 5, codeHash: 'ab'.repeat(32), authority: null }, { name: 'Tarn Swap' })
+  test('the newest box is kept, closed, and only its owner can replace it', async () => {
+    const key = SyncKey.create()
+    const path = `/v1/sync/${key.id}`
+    expect((await get(path)).status).toBe(404)
+    const one = await key.close([approval], 1)
+    expect((await send('PUT', path, one)).status).toBe(200)
+    expect((await get(path)).body).toEqual(one)
+    expect((await get(`${path}?after=1`)).body).toEqual({ seq: 1 })
+    expect(await key.open((await get(path)).body)).toEqual([approval])
+    const row = JSON.stringify(engine.db.prepare('select * from sync_lists').get())
+    for (const secret of [app, 'Tarn', key.code]) expect(row).not.toContain(secret)
+    // the same number twice, a stranger's box, a changed box, a number that does not belong to it
+    expect((await send('PUT', path, await key.close([], 1))).body.error.code).toBe('newer-exists')
+    const two = await key.close([], 2)
+    for (const bad of [await SyncKey.create().close([], 2), { ...two, box: one.box }, { ...two, seq: 3 }, { ...two, seq: '2' }, {}, { ...two, box: 'x'.repeat(2_000_001) }]) expect((await send('PUT', path, bad)).status).toBe(400)
+    expect((await send('PUT', path, two)).status).toBe(200)
+    expect((await send('PUT', '/v1/sync/nonsense', two)).status).toBe(400)
+  })
+  test('once it is ended nothing old comes back', async () => {
+    const key = SyncKey.create()
+    const path = `/v1/sync/${key.id}`
+    await send('PUT', path, await key.close([approval], 1))
+    expect((await send('PUT', path, key.end(2))).status).toBe(200)
+    expect((await get(path)).body.box).toBe('')
+    expect((await send('PUT', path, await key.close([approval], 3))).status).toBe(410)
   })
 })
 

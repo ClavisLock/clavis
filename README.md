@@ -113,6 +113,7 @@ opinion about an app or a team, and it is computed by [fixed rules](docs/specs/c
 | **SDK** | apps, bots, servers | TypeScript and Python, the same bytes from both. [TypeScript](docs/guide/sdk.md) · [Python](docs/guide/python.md) |
 | **MCP server** | AI agents | the agent can look and lock. Approving stays with you. [Guide](docs/guide/agents.md) |
 | **Command line** | developers | `clavis.lock`, a lock file for the Solana apps your project calls. [Guide](docs/guide/cli.md) |
+| **Phone app** | people | your list, what changed and a swap with the lock, on iPhone and Android. [Guide](docs/guide/phone.md) |
 | **GitHub check** | teams | a pull request fails when an app is not what you approved. [Guide](docs/guide/github.md) |
 | **Team locks** | teams | one approved list, every change signed by a member. [Guide](docs/guide/teams.md) |
 | **API and webhooks** | everybody | the whole feed, open and without a key. [API](docs/guide/api.md) · [Webhooks](docs/guide/webhooks.md) |

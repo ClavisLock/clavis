@@ -178,6 +178,15 @@ create table if not exists teams (
   primary key (team, seq)
 );
 
+-- lists that people share between their own devices: closed boxes nobody here can open, one per list
+create table if not exists sync_lists (
+  id text primary key,
+  seq integer not null,
+  box text not null,
+  signature text not null,
+  saved_at integer not null
+);
+
 create table if not exists subscriptions (
   id text primary key,
   kind text not null,

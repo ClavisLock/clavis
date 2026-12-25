@@ -1,5 +1,5 @@
 import type { FeedEvent, TokenState } from '@clavis/core'
-import { isAddress } from '@clavis/core'
+import { isAddress, MAX_SYNC_BOX } from '@clavis/core'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import type { Server, ServerResponse } from 'node:http'
 import type { Engine } from '../app.ts'
@@ -12,6 +12,7 @@ import { type Answer, ApiError, Fairness, networkOf, type Request, Router, serve
 import type { Post } from './outside.ts'
 import { holderRoutes } from './holder.ts'
 import { Relay } from './relay.ts'
+import { SyncLists } from './sync.ts'
 import { Teams } from './teams.ts'
 
 const KINDS = ['change', 'new', 'key', 'frozen', 'closed', 'upload', 'settings']
@@ -30,6 +31,7 @@ export function createApi(engine: Engine, options: { post?: Post; push?: PushSen
   const view = new View(engine)
   const alerts = new Alerts(db, config, options.post, options.push)
   const teams = new Teams(db)
+  const lists = new SyncLists(db)
   const relay = new Relay(engine.node)
   const levels = engine.levels
   const members = levels.members
@@ -194,6 +196,13 @@ export function createApi(engine: Engine, options: { post?: Post; push?: PushSen
     return { body: { revisions: chain } }
   })
   router.on('POST', '/v1/teams/:id', async r => ({ status: 201, body: teams.add(r.params.id!, await toKeep(r, 300_000)) }), 8)
+
+  // one list on several devices of the same person, closed before it gets here
+  router.on('GET', '/v1/sync/:id', r => {
+    const after = Number(r.query.get('after') ?? 0)
+    return { body: lists.read(r.params.id!, Number.isSafeInteger(after) && after > 0 ? after : 0) }
+  })
+  router.on('PUT', '/v1/sync/:id', async r => ({ body: lists.save(r.params.id!, await toKeep(r, MAX_SYNC_BOX + 1000)) }), 3)
 
   router.on('GET', '/v1/alerts/key', () => ({ body: { key: alerts.publicKey } }))
   router.on('POST', '/v1/alerts/push', async r => ({ status: 201, body: alerts.subscribePush(await toKeep(r)) }), 6)

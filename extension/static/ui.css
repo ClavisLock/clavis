@@ -81,3 +81,5 @@ select{background:var(--card);border:1px solid var(--line);border-radius:3px;pad
 .what.set .ba{align-self:stretch;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:baseline;padding:7px 0;border-top:1px solid var(--line);font-size:13px}
 .what.set .tag{margin-bottom:8px}.what.set .ba span:first-letter{text-transform:uppercase}
 .what.set .ba s{color:var(--muted)}.what.set .ba b{background:var(--saffron);color:#171915;padding:1px 6px;font-weight:500}
+
+.phone{display:flex;gap:24px;align-items:center;margin-top:16px;flex-wrap:wrap}.phone .qr{width:216px;height:216px;border:1px solid var(--line);border-radius:3px}.phone>div{flex:1;min-width:220px;display:flex;flex-direction:column;gap:10px;align-items:flex-start}

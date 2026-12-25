@@ -1,4 +1,7 @@
 'use client'
+import { base58encode, toBase64 } from 'clavis-sdk'
+import { rpc } from './client'
+
 /** Finds wallets in the page: every wallet that follows the Wallet Standard, and Phantom's own older way. No wallet library. */
 
 export interface Wallet {
@@ -8,6 +11,8 @@ export interface Wallet {
   disconnect(): Promise<void>
   /** Signs a text. Returns the signature in base64. */
   signText(text: string): Promise<string>
+  /** Asks the person to sign, and sends it. Returns the signature in base58. */
+  send(transaction: Uint8Array): Promise<string>
   onChange(f: (address: string | null) => void): () => void
 }
 
@@ -43,6 +48,16 @@ function fromStandard(w: StandardWallet): Wallet {
       const [r] = await f.signMessage({ account: a, message: new TextEncoder().encode(text) })
       return b64(r.signature)
     },
+    async send(transaction) {
+      const a = account()
+      if (!a) throw new Error('The wallet did not share an address.')
+      const both = w.features['solana:signAndSendTransaction']
+      if (both) return base58encode((await both.signAndSendTransaction({ account: a, transaction, chain: 'solana:mainnet' }))[0].signature)
+      const only = w.features['solana:signTransaction']
+      if (!only) throw new Error('This wallet cannot sign transactions.')
+      const [r] = await only.signTransaction({ account: a, transaction, chain: 'solana:mainnet' })
+      return rpc().call<string>('sendTransaction', [toBase64(r.signedTransaction), { encoding: 'base64' }])
+    },
     onChange: f => w.features['standard:events']?.on('change', () => f(account()?.address ?? null)) ?? (() => {}),
   }
 }
@@ -54,6 +69,7 @@ function fromPhantom(p: any): Wallet {
     connect: async quiet => (await p.connect(quiet ? { onlyIfTrusted: true } : undefined)).publicKey.toString(),
     disconnect: () => p.disconnect(),
     signText: async text => b64((await p.signMessage(new TextEncoder().encode(text), 'utf8')).signature),
+    send: () => Promise.reject(new Error('This version of Phantom is too old for that. Update it and try again.')),
     onChange(f) {
       const g = (k: any) => f(k ? k.toString() : null)
       p.on?.('accountChanged', g)

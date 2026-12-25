@@ -23,6 +23,13 @@ function Theme() {
   )
 }
 
+/** The phone app has its own frame. */
+export const inApp = (path: string) => path === '/app' || path.startsWith('/app/')
+/** Parts of the site around a page, left out in the phone app. */
+export function Around({ children }: { children: React.ReactNode }) {
+  return inApp(usePathname()) ? null : children
+}
+
 export function Header() {
   const path = usePathname()
   const [open, setOpen] = useState<string | null>(null)
@@ -51,7 +58,7 @@ export function Header() {
       </div>
       {shown && (
         <nav className="sheet" aria-label="Menu">
-          {[...MAIN, ['/wallet', 'Wallet check'], ['/radar', 'Launch radar'], ['/holder', 'Your level'], ['/check', 'Check a transaction'], ['/teams', 'Team locks'], ['/alerts', 'Alerts'], ['/early', 'Early warning'], ['/agents', 'AI agents'], ['/status', 'Status']].map(([href, name]) => (
+          {[...MAIN, ['/phone', 'Phone app'], ['/wallet', 'Wallet check'], ['/radar', 'Launch radar'], ['/holder', 'Your level'], ['/check', 'Check a transaction'], ['/teams', 'Team locks'], ['/alerts', 'Alerts'], ['/early', 'Early warning'], ['/agents', 'AI agents'], ['/status', 'Status']].map(([href, name]) => (
             <Link key={href} href={href!} aria-current={on(href!)} onClick={() => setOpen(null)}>{name}</Link>
           ))}
         </nav>

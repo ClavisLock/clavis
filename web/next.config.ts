@@ -8,6 +8,9 @@ const config: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   experimental: { cpus: 3 },
+  async redirects() {
+    return [{ source: '/app', destination: '/app/home', permanent: false }]
+  },
   async headers() {
     return [
       {
@@ -21,6 +24,9 @@ const config: NextConfig = {
           { key: 'cross-origin-opener-policy', value: 'same-origin-allow-popups' },
         ],
       },
+      // the phone app reads codes with the camera, nothing else does
+      { source: '/app/:path*', headers: [{ key: 'permissions-policy', value: 'camera=(self), microphone=(), geolocation=(), payment=()' }] },
+      { source: '/app/sw.js', headers: [{ key: 'cache-control', value: 'no-cache' }] },
       { source: '/photos/:file*', headers: [{ key: 'cache-control', value: 'public, max-age=2592000' }] },
       { source: '/fonts/:file*', headers: [{ key: 'cache-control', value: 'public, max-age=31536000, immutable' }] },
     ]

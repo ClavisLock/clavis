@@ -107,8 +107,10 @@ export async function openBrowser(args = []) {
   return {
     send, attach,
     onEvent: l => listeners.add(l),
-    async page(url = 'about:blank') {
-      const { targetId } = await send('Target.createTarget', { url: 'about:blank' })
+    /** `apart`: like another device, with a storage of its own. */
+    async page(url = 'about:blank', apart = false) {
+      const own = apart ? await send('Target.createBrowserContext', { disposeOnDetach: true }) : {}
+      const { targetId } = await send('Target.createTarget', { url: 'about:blank', ...own })
       const p = await attach(targetId)
       if (url !== 'about:blank') await p.go(url)
       return p

@@ -1,10 +1,10 @@
-// Starts the test stack for programs in other languages. Prints one line of JSON, then takes the word "swap" on standard input.
+// Starts the test stack for programs in other languages. Prints one line of JSON, then takes words on standard input: "swap" puts new code on the app, "swap back" the old one again.
 import { createInterface } from 'node:readline'
 import { serializeTransaction, toBase64 } from '@clavis/core'
 import { wallet } from './fake-chain.ts'
 import { callWith, publish, setSettings } from './settings-app.ts'
 import { APP, SECOND, startStack } from './stack.ts'
-import { callApps, USER } from './world.ts'
+import { callApps, memoOne, USER } from './world.ts'
 
 const site = process.env.STACK_SITE
 const stack = await startStack({ port: Number(process.env.STACK_PORT ?? 0), ...(site ? { env: { CLAVIS_TOKEN_MINT: wallet('mint'), CLAVIS_SITE_URL: site } } : {}) })
@@ -20,7 +20,7 @@ say({ node: stack.node, api: stack.api, app: APP, second: SECOND, transaction: t
 createInterface({ input: process.stdin }).on('line', async line => {
   const [word, more] = line.trim().split(' ')
   if (word === 'swap') {
-    await stack.swap()
+    await stack.swap(APP, more === 'back' ? memoOne() : undefined)
     await stack.settled()
     say({ done: true })
   }

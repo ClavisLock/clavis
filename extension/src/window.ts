@@ -3,6 +3,7 @@ import { approveShown } from './approve.ts'
 import { ago, brand, draw, h, holder, link } from './dom.ts'
 import { API, type Answer, type AppLine, type Case, type Finding, type Handover, LEVEL, short, SITE } from './shared.ts'
 import { ownApprovals, putApprovals, readTeam, saveTeams, teams } from './store.ts'
+import { askSync } from './sync.ts'
 
 const id = new URLSearchParams(location.search).get('id') ?? ''
 const api = new ClavisApi(API)
@@ -195,6 +196,11 @@ async function showHandover(o: Handover) {
           await putApprovals(file.apps)
           done('Your approvals are here')
         })
+    } else if (o.kind === 'sync') {
+      frame('Your other devices', 'Keep one list', 'This extension, the Clavis site and your phone then have the same approved apps. What is on both lists now is brought together.', [], 'Share the list', async () => {
+        await askSync({ join: o.code })
+        done('Your devices have one list')
+      })
     } else {
       const known = await teams()
       const t = await readTeam(o.id, known.find(x => x.id === o.id))

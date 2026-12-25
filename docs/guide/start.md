@@ -8,7 +8,7 @@ Clavis is a lock for that. You approve an app as it is today. If the code change
 
 1. Open the site and connect your wallet. You see the apps you used lately, and who can change each of them.
 2. Approve the ones you use. Approvals are kept in your browser, not on a server.
-3. Install the extension. It adds the lock to transactions before your wallet shows them to you.
+3. Install the extension. It adds the lock to transactions before your wallet shows them to you. On a phone, use the [phone app](/docs/phone).
 
 ## On the command line
 

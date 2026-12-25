@@ -1,6 +1,6 @@
 {
   "name": "@clavis/extension",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -10,7 +10,10 @@
     "test": "node --test test/*.test.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
-  "dependencies": { "clavis-sdk": "^0.2.0" },
+  "dependencies": {
+    "clavis-sdk": "^0.2.0",
+    "uqr": "0.1.3"
+  },
   "devDependencies": {
     "@solana/web3.js": "^1.98.4",
     "@types/chrome": "^0.1.24",

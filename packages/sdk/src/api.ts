@@ -1,4 +1,4 @@
-import { type AppDetail, type AppSettings, type AppLabel, type AppSummary, type BaseApp, type ChangeDetail, type ChangeLevel, API_ADDRESS, type EngineStatus, type FeedEvent, type FeedKind, type OpenUpload, type TeamRevision, type VersionDifference, type HolderCard, type HolderHome, type HolderTests, type KeyWatch, type KeyWatchItem, type LevelsInfo, type RadarItem, type TeamRadar, type WatchedWalletDetail, type WeeklyReport } from '@clavis/core'
+import { type SyncBox, type AppDetail, type AppSettings, type AppLabel, type AppSummary, type BaseApp, type ChangeDetail, type ChangeLevel, API_ADDRESS, type EngineStatus, type FeedEvent, type FeedKind, type OpenUpload, type TeamRevision, type VersionDifference, type HolderCard, type HolderHome, type HolderTests, type KeyWatch, type KeyWatchItem, type LevelsInfo, type RadarItem, type TeamRadar, type WatchedWalletDetail, type WeeklyReport } from '@clavis/core'
 
 export interface FeedQuery {
   kinds?: FeedKind[]
@@ -95,6 +95,22 @@ export class ClavisApi {
 
   team = async (id: string) => (await this.get<{ revisions: TeamRevision[] }>(`/v1/teams/${encodeURIComponent(id)}`)).revisions
   addRevision = (id: string, revision: TeamRevision) => this.get<{ seq: number }>(`/v1/teams/${encodeURIComponent(id)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(revision) })
+
+  /** The closed list one person shares between devices. Nobody without its code can open it, see `SyncKey`. */
+  readSync = (id: string, after = 0): Promise<SyncBox | { seq: number } | null> =>
+    this.get<SyncBox | { seq: number }>(`/v1/sync/${encodeURIComponent(id)}${after ? `?after=${after}` : ''}`).catch(e => {
+      if (e instanceof ApiError && e.status === 404) return null
+      throw e
+    })
+  /** false: another device saved first. */
+  saveSync = (id: string, box: SyncBox): Promise<boolean> =>
+    this.get(`/v1/sync/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(box) }).then(
+      () => true,
+      e => {
+        if (e instanceof ApiError && e.status === 409) return false
+        throw e
+      },
+    )
 
   // ---- for people who hold the token ----
 

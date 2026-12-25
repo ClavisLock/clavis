@@ -4,7 +4,7 @@ import * as nc from 'crypto';
 
 // Built from action/src. Do not edit.
 
-var crypto = nc && typeof nc === "object" && "webcrypto" in nc ? nc.webcrypto : nc && typeof nc === "object" && "randomBytes" in nc ? nc : void 0;
+var crypto2 = nc && typeof nc === "object" && "webcrypto" in nc ? nc.webcrypto : nc && typeof nc === "object" && "randomBytes" in nc ? nc : void 0;
 
 // ../node_modules/@noble/hashes/esm/utils.js
 function isBytes(a) {
@@ -141,11 +141,11 @@ function createHasher(hashCons) {
   return hashC;
 }
 function randomBytes(bytesLength = 32) {
-  if (crypto && typeof crypto.getRandomValues === "function") {
-    return crypto.getRandomValues(new Uint8Array(bytesLength));
+  if (crypto2 && typeof crypto2.getRandomValues === "function") {
+    return crypto2.getRandomValues(new Uint8Array(bytesLength));
   }
-  if (crypto && typeof crypto.randomBytes === "function") {
-    return Uint8Array.from(crypto.randomBytes(bytesLength));
+  if (crypto2 && typeof crypto2.randomBytes === "function") {
+    return Uint8Array.from(crypto2.randomBytes(bytesLength));
   }
   throw new Error("crypto.getRandomValues must be defined");
 }
@@ -2095,7 +2095,7 @@ var Keccak = class _Keccak extends Hash {
 var gen = (suffix, blockLen, outputLen) => createHasher(() => new Keccak(blockLen, suffix, outputLen));
 var keccak_256 = /* @__PURE__ */ (() => gen(1, 136, 256 / 8))();
 
-// ../packages/sdk/dist/chunk-7OH7BQCV.js
+// ../packages/sdk/dist/chunk-2H7AHLMG.js
 var ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 var MAP = new Map([...ALPHABET].map((c, i) => [c, i]));
 function base58encode(bytes) {
@@ -3612,8 +3612,9 @@ function defaultNodes(api = API_ADDRESS) {
   const page = !g.process?.versions?.node && ("document" in g || "importScripts" in g);
   return page ? [PUBLIC_NODES[1], `${api.replace(/\/+$/, "")}/v1/node`] : PUBLIC_NODES;
 }
+new TextEncoder();
 
-// ../packages/sdk/dist/chunk-2WY76FIK.js
+// ../packages/sdk/dist/chunk-7WGFOVUO.js
 var ApiError = class extends Error {
   constructor(message, status, code) {
     super(message);
@@ -3682,6 +3683,19 @@ var ClavisApi = class {
   }
   team = async (id) => (await this.get(`/v1/teams/${encodeURIComponent(id)}`)).revisions;
   addRevision = (id, revision) => this.get(`/v1/teams/${encodeURIComponent(id)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(revision) });
+  /** The closed list one person shares between devices. Nobody without its code can open it, see `SyncKey`. */
+  readSync = (id, after = 0) => this.get(`/v1/sync/${encodeURIComponent(id)}${after ? `?after=${after}` : ""}`).catch((e) => {
+    if (e instanceof ApiError && e.status === 404) return null;
+    throw e;
+  });
+  /** false: another device saved first. */
+  saveSync = (id, box) => this.get(`/v1/sync/${encodeURIComponent(id)}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(box) }).then(
+    () => true,
+    (e) => {
+      if (e instanceof ApiError && e.status === 409) return false;
+      throw e;
+    }
+  );
   // ---- for people who hold the token ----
   /** The four levels, the last count of votes and the wall. */
   levels = () => this.get("/v1/levels");

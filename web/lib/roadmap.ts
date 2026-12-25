@@ -31,6 +31,7 @@ export const STEPS: readonly Step[] = [
   {
     id: 'phone-app',
     name: 'Phone app',
+    done: '/phone',
     why: 'Most people sign on their phone, so the lock belongs there as well.',
     parts: [
       ['iPhone and Android', 'The same lock and the same rules as on your computer.'],

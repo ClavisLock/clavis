@@ -10,6 +10,7 @@ import { forgetScans, scan, type Scan } from '@/lib/scan'
 import { type Checked, fine, useChecks } from '@/lib/status'
 import { ApproveButtons, RuleButton } from './Approve'
 import { AppName, Holder } from './bits'
+import { ShareCode } from './phone/Share'
 import { SearchBox } from './Search'
 import { Ago } from './Time'
 import { ConnectButton, useWallet } from './Wallet'
@@ -201,7 +202,11 @@ function Keep({ list }: { list: Approval[] | null }) {
     <section className="band tight">
       <div className="wrap">
         <h2 className="h2s">Yours to keep</h2>
-        <div className="three">
+        <div className="three four">
+          <article id="phone">
+            <h3>Your phone</h3>
+            <ShareCode />
+          </article>
           <article>
             <h3>Lock file</h3>
             <p>Your approvals are kept in this browser, not on a server. Take them with you as clavis.lock. The command line, the SDK and AI agents read the same file.</p>

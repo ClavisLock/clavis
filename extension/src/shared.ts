@@ -67,7 +67,7 @@ export interface SavedTeam {
   readAt: number
   closed: boolean
 }
-export type Handover = { kind: 'approvals'; lockFile: string } | { kind: 'team'; id: string }
+export type Handover = { kind: 'approvals'; lockFile: string } | { kind: 'team'; id: string } | { kind: 'sync'; code: string }
 
 export type Answer = 'again' | 'without' | 'without-quiet' | 'code-only' | 'code-only-quiet' | 'stop'
 

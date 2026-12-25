@@ -14,7 +14,7 @@ const CUTS = [62, 80, 54, 72, 52, 84, 58, 76, 54, 66]
 export default function Page() {
   return (
     <>
-      <PageHead label="Roadmap" title={<>One key, <em>cut step by step.</em></>} lead="Clavis started with one idea. Your wallet should only run the code you approved. That lock works today, and so does the one for settings. This is what we build around them." />
+      <PageHead label="Roadmap" title={<>One key, <em>cut step by step.</em></>} lead="Clavis started with one idea. Your wallet should only run the code you approved. That lock works today, with the one for settings and the app on your phone. This is what we build around them." />
       <section className="band tight rm">
         <div className="wrap">
           <div className="rm-row now">

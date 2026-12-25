@@ -2,9 +2,14 @@ import { type AppSummary } from 'clavis-sdk'
 import { decide, type Decision, withNames } from './decide.ts'
 import { type Answer, type Finding, fromBase64, type Handover, type PageAnswer, type PageAsk, SITE, toBase64 } from './shared.ts'
 import { changeSettings, openClavis, settings } from './store.ts'
+import { afterChange, doSync, inStep, type SyncAsk } from './sync.ts'
 
 // Scripts that run inside pages must not reach the approvals.
 void chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
+
+chrome.storage.onChanged.addListener((c, area) => {
+  if (area === 'local' && c.approvals) void afterChange()
+})
 
 interface Open {
   finding?: Finding
@@ -49,6 +54,7 @@ async function handle(origin: string, ask: PageAsk, alive: () => boolean): Promi
     let r: Decision
     let names: AppSummary[] = []
     try {
+      await inStep()
       const { clavis, teamOf } = await openClavis()
       r = await decide(clavis, { origin, transactions, chain: ask.chain, add: mode === 'lock', codeOnly }, teamOf)
       if (!r.ok && r.finding.apps.length) names = await Promise.race([clavis.api.apps(r.finding.apps.map(a => a.program)).catch(() => []), new Promise<AppSummary[]>(done => setTimeout(() => done([]), 2500))])
@@ -107,7 +113,11 @@ chrome.runtime.onMessage.addListener((m, from, reply) => {
     open.get(m.id)?.answer(m.answer as Answer)
     reply(true)
   } else if (inside && m?.type === 'beat') reply(true)
+  else if (inside && m?.type === 'sync') {
+    doSync(m.ask as SyncAsk).then(() => reply({}), e => reply({ error: e instanceof Error ? e.message : 'That did not work.' }))
+    return true
+  }
   // Only the site this extension was made for can offer a list, and the person still has to say yes in our own window.
   else if (m?.type === 'handover' && from.origin === SITE && from.frameId === 0 && ![...open.values()].some(o => o.handover))
-    void show(crypto.randomUUID(), { handover: m.kind === 'team' ? { kind: 'team', id: String(m.id) } : { kind: 'approvals', lockFile: String(m.lockFile) } })
+    void show(crypto.randomUUID(), { handover: m.kind === 'team' ? { kind: 'team', id: String(m.id) } : m.kind === 'sync' ? { kind: 'sync', code: String(m.code) } : { kind: 'approvals', lockFile: String(m.lockFile) } })
 })

@@ -2,56 +2,17 @@
 import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
 import { useApprovals, useTeams } from '@/lib/approvals'
-import { API } from '@/lib/config'
 import { plural } from '@/lib/format'
+import { call, type Can, canPush, change, type Kind, KINDS, lookUp, same, type Shown, SITE_LINE, stored, type Sub, turnOff as off, turnOn as on, USUAL } from '@/lib/push'
 import { Copy } from './Copy'
 import { Ago } from './Time'
-
-const KINDS = [
-  ['change', 'New code went live', 'As soon as it is noticed'],
-  ['ready', 'The change is explained', 'Some minutes later, with what changed'],
-  ['settings', 'A setting changed', 'A fee, limit, admin key or price feed'],
-  ['upload', 'New code is uploaded', 'Before it is live, where there is time'],
-  ['key', 'The upgrade key moved', 'Somebody else can change the app'],
-  ['frozen', 'The key was removed', 'The code is final from then on'],
-  ['closed', 'The app was closed', 'Transactions with it fail'],
-] as const
-type Kind = (typeof KINDS)[number][0]
-interface Sub {
-  id: string
-  secret: string
-}
-interface Shown {
-  active: boolean
-  kinds: Kind[]
-  programs: string[]
-  lastOk: number | null
-  url?: string
-  deliveries: { id: string; tries: number; doneAt: number | null; status: string | null; nextAt: number | null }[]
-}
-async function call<T>(path: string, method = 'GET', body?: unknown, secret?: string): Promise<T> {
-  const res = await fetch(API + path, { method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(secret ? { authorization: `Bearer ${secret}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }).catch(() => null)
-  if (!res) throw new Error('The Clavis engine does not answer right now.')
-  const j = await res.json().catch(() => null)
-  if (!res.ok) throw Object.assign(new Error(j?.error?.message ?? 'That did not work.'), { status: res.status })
-  return j as T
-}
-const read = <T,>(key: string, or: T): T => {
-  try {
-    return (JSON.parse(localStorage.getItem(key) ?? 'null') as T) ?? or
-  } catch {
-    return or
-  }
-}
-const same = (a: string[], b: string[]) => a.length === b.length && a.every(x => b.includes(x))
-const keyBytes = (k: string) => Uint8Array.from(atob(k.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))
 
 export function Alerts() {
   const own = useApprovals()
   const teamList = useTeams()
   const programs = useMemo(() => [...new Set((own ?? []).map(a => a.program))].slice(0, 500), [own])
-  const [kinds, setKinds] = useState<Kind[]>(['change', 'ready', 'settings', 'upload', 'key'])
-  const [push, setPush] = useState<{ sub: Sub | null; shown: Shown | null; can: 'yes' | 'no' | 'phone' | 'denied' } | null>(null)
+  const [kinds, setKinds] = useState<Kind[]>(USUAL)
+  const [push, setPush] = useState<{ sub: Sub | null; shown: Shown | null; can: Can } | null>(null)
   const [hooks, setHooks] = useState<(Sub & { url: string; shown?: Shown })[]>([])
   const [url, setUrl] = useState('')
   const [fresh, setFresh] = useState('')
@@ -60,14 +21,10 @@ export function Alerts() {
 
   useEffect(() => {
     const look = async () => {
-      const apple = /iphone|ipad|ipod/i.test(navigator.userAgent)
-      const can = 'serviceWorker' in navigator && 'PushManager' in window ? (Notification.permission === 'denied' ? 'denied' : 'yes') : apple ? 'phone' : 'no'
-      const sub = read<Sub | null>('clavis-push', null)
-      const shown = sub ? await call<Shown>(`/v1/alerts/${sub.id}`, 'GET', undefined, sub.secret).catch(e => (e.status === 404 ? null : undefined)) : null
-      if (sub && shown === null) localStorage.removeItem('clavis-push')
-      if (shown) setKinds(shown.kinds)
-      setPush({ sub: shown === null ? null : sub, shown: shown ?? null, can })
-      const list = read<(Sub & { url: string })[]>('clavis-hooks', [])
+      const has = await lookUp(SITE_LINE)
+      if (has?.shown) setKinds(has.shown.kinds)
+      setPush({ sub: has?.sub ?? null, shown: has?.shown ?? null, can: canPush() })
+      const list = stored<(Sub & { url: string })[]>('clavis-hooks', [])
       setHooks(await Promise.all(list.map(async h => ({ ...h, shown: await call<Shown>(`/v1/webhooks/${h.id}`, 'GET', undefined, h.secret).catch(() => undefined) }))))
     }
     const t = setTimeout(() => void look(), 0)
@@ -79,25 +36,13 @@ export function Alerts() {
     await f().catch(e => setError({ at, text: e instanceof Error ? e.message : 'That did not work.' }))
     setBusy('')
   }
-  const turnOn = () => run('push', async () => {
-    if ((await Notification.requestPermission()) !== 'granted') throw new Error('Your browser did not allow notifications for this site.')
-    await navigator.serviceWorker.register('/sw.js')
-    const reg = await navigator.serviceWorker.ready
-    const { key } = await call<{ key: string }>('/v1/alerts/key')
-    const old = await reg.pushManager.getSubscription()
-    const s = old ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) }).catch(() => { throw new Error('Your browser could not reach its notification service.') }))
-    const sub = await call<Sub>('/v1/alerts/push', 'POST', { subscription: s.toJSON(), programs, kinds })
-    localStorage.setItem('clavis-push', JSON.stringify(sub))
-    setPush({ sub, can: 'yes', shown: await call<Shown>(`/v1/alerts/${sub.id}`, 'GET', undefined, sub.secret) })
-  })
+  const turnOn = () => run('push', async () => setPush({ can: 'yes', ...(await on(SITE_LINE, programs, kinds)) }))
   const save = () => run('push', async () => {
-    const shown = await call<Shown>(`/v1/alerts/${push!.sub!.id}`, 'PUT', { programs, kinds }, push!.sub!.secret)
+    const shown = await change(push!.sub!, programs, kinds)
     setPush(p => ({ ...p!, shown }))
   })
   const turnOff = () => run('push', async () => {
-    await call(`/v1/alerts/${push!.sub!.id}`, 'DELETE', undefined, push!.sub!.secret).catch(e => { if (e.status !== 404) throw e })
-    await (await navigator.serviceWorker.getRegistration('/sw.js'))?.pushManager.getSubscription().then(s => s?.unsubscribe())
-    localStorage.removeItem('clavis-push')
+    await off(SITE_LINE, push!.sub!)
     setPush(p => ({ ...p!, sub: null, shown: null }))
   })
   const keep = (list: (Sub & { url: string; shown?: Shown })[]) => {

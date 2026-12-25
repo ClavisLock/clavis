@@ -31,7 +31,11 @@ function save(list: Approval[]) {
   localStorage.setItem(KEY, writeLockFile({ apps: list }))
   listeners.forEach(l => l())
 }
-function subscribe(f: () => void) {
+/** Is there a list that cannot be read? Then nothing is shared or replaced. */
+export const listBroken = (): boolean => current().broken
+/** The whole list at once, after it was brought together with the one on another device. */
+export const replaceApprovals = (list: Approval[]) => save(list)
+export function subscribe(f: () => void) {
   listeners.add(f)
   const other = (e: StorageEvent) => (e.key === KEY || e.key === TEAMS || e.key === null) && f()
   addEventListener('storage', other)
