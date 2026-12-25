@@ -8,7 +8,7 @@ import { unpackIdl } from '../program/findings.ts'
 import { packedInterface } from '../sources.ts'
 import { samplesOf } from '../usage.ts'
 import type { EventRow } from '../watch.ts'
-import { canMove, type FoundType, isSmall, settingsTypes } from './layout.ts'
+import { type FoundType, isBig, settingsTypes } from './layout.ts'
 
 type Raw = { data: [string, string]; owner: string } | null
 interface Row {
@@ -26,10 +26,10 @@ interface Row {
 const MOST = 40
 /** A big number that changes this often in a day moves by itself, whatever its name says. */
 const OFTEN = 3
-/** A small one is a rate or a limit most of the time, so it takes more than that. */
-const OFTEN_SMALL = 12
+/** A rate, a switch or an address takes more than that. Some do move by themselves: an app that pays whoever makes the next block has another receiver every minute. */
+const OFTEN_ELSE = 12
 /** Goes up when the rules in layout.ts change. Every app is read again then, and what is no setting any more leaves the feed. */
-const RULES = 2
+const RULES = 3
 /** More transactions than this in between, and nobody can say which one made the change. */
 const CANDIDATES = 8
 const DAY = 86_400
@@ -193,14 +193,12 @@ export class SettingsWatch {
     return changes.filter(c => c.name && !this.restless(program, `${type.name}.${c.name}`, c))
   }
 
-  /** Remembers the change. A number that changes all day long is no setting, and is left out from now on. */
+  /** Remembers the change. Something that changes all day long is no setting, and is left out from now on. */
   private restless(program: string, field: string, c: SettingChange): boolean {
     this.db.prepare('delete from settings_moves where time < ?').run(now() - DAY)
     this.db.prepare('insert into settings_moves (program, field, time) values (?, ?, ?)').run(program, field, now())
     const { n } = this.db.prepare('select count(*) n from settings_moves where program = ? and field = ?').get(program, field) as { n: number }
-    // an address or a switch stays in every lock. After this many times in a day the feed has said enough about it.
-    if (!canMove(c)) return n > OFTEN_SMALL
-    if (n < (isSmall(c.type) ? OFTEN_SMALL : OFTEN)) return false
+    if (n < (isBig(c) ? OFTEN : OFTEN_ELSE)) return false
     if (this.db.prepare('insert or ignore into settings_moving (program, field) values (?, ?)').run(program, field).changes) {
       this.strike(program, x => `${x.of}.${x.name}` === field)
       this.jobs.add('settings', program, 1)

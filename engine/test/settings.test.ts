@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from 'vitest'
 import { pushText } from '../src/api/alerts.ts'
 import { createEngine, type Engine } from '../src/app.ts'
 import { readConfig } from '../src/config.ts'
-import { canMove, kindOfField, settingsTypes } from '../src/settings/layout.ts'
+import { isBig, kindOfField, settingsTypes } from '../src/settings/layout.ts'
 import { settingsText } from '../src/settings/index.ts'
 import { View } from '../src/view.ts'
 import { buildProgram } from './build.ts'
@@ -81,10 +81,9 @@ describe('finding the settings in an interface file', () => {
     file.types!.push({ name: 'Fees', type: { kind: 'struct', fields: [{ name: 'fee_liability', type: 'u64' }, { name: 'virtual_reserve', type: 'u128' }] } } as any)
     expect(settingsTypes(file)[0]!.fields.map(f => f.name)).toEqual(['swap_fee_bps', 'max_leverage'])
   })
-  test('an address, a switch or a price source is never taken for something that moves', () => {
-    for (const [type, kind] of [['pubkey', 'admin'], ['pubkey', 'price'], ['bool', 'switch'], ['u8', 'switch']] as const) expect(canMove({ type, kind })).toBe(false)
-    expect(canMove({ type: 'u64', kind: 'fee' })).toBe(true)
-    expect(settingsTypes(idl(), new Set(['Config.admin', 'Config.paused', 'Config.price_feed']))[0]!.fields.map(f => f.name)).toEqual(expect.arrayContaining(['admin', 'paused', 'price_feed']))
+  test('an address, a switch and a small number are not taken for a balance', () => {
+    for (const type of ['pubkey', 'bool', 'u8', 'u16', 'u32']) expect(isBig({ type }), type).toBe(false)
+    for (const type of ['u64', 'i64', 'u128']) expect(isBig({ type }), type).toBe(true)
   })
   test('a hostile file does no harm', () => {
     const loop = { ...idl(), types: [{ name: 'Config', type: { kind: 'struct', fields: [{ name: 'fee', type: { defined: { name: 'Config' } } }] } }] }
@@ -143,17 +142,27 @@ describe('watching settings', () => {
     await e.settings.round()
     expect(news()[0]!.settings).toMatchObject([{ name: 'trade_fee_bps', from: '40', to: '60' }])
   })
-  test('an admin key that goes back and forth all day stays in the lock, and does not fill the feed', async () => {
+  test('an address is told eleven times in a day, and is taken for one that moves by itself after that', async () => {
     const { chain, e, news } = await start()
     await e.settings.learn(app)
-    for (let i = 0; i < 20; i++) {
-      setSettings(chain, app, { admin: wallet(`admin ${i}`) })
+    const next = async (i: number) => {
+      setSettings(chain, app, { admin: wallet(`receiver ${i}`) })
       await e.settings.round()
     }
-    expect(news()).toHaveLength(12)
+    for (let i = 0; i < 11; i++) await next(i)
+    expect(news()).toHaveLength(11)
+    await next(11)
+    expect(news()).toEqual([])
+    // the same after the interface was read again, also when the rules changed in between
+    e.settings.renew()
+    e.db.prepare('update settings_types set read_at = 0').run()
     await e.settings.learn(app)
-    expect(e.settings.of(app).types[0]!.fields.map(f => f.name)).toContain('admin')
-    expect(e.settings.of(app).accounts[0]!.values).toContain(wallet('admin 19'))
+    expect(e.settings.of(app).types[0]!.fields.map(f => f.name)).not.toContain('admin')
+    await next(12)
+    expect(news()).toEqual([])
+    setSettings(chain, app, { feed: wallet('other feed') })
+    await e.settings.round()
+    expect(news()[0]!.settings).toMatchObject([{ name: 'price_feed' }])
   })
   test('a fee of two bytes that changes three times in a day is still a setting', async () => {
     const { chain, e, news } = await start()

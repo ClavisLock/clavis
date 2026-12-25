@@ -115,13 +115,8 @@ function body(d: any, at: number, path: string, types: Map<string, any>, out: Pl
   return null
 }
 
-/**
- * Can this be something that moves by itself? An address or a switch never is: somebody changed it, however often it happens. Were it
- * left out after a few changes, moving it back and forth would be enough to make it disappear from every lock.
- */
-export const canMove = (f: Pick<SettingField, 'type'> & { kind: SettingKind | null }): boolean => f.type !== 'pubkey' && f.type !== 'bool' && f.kind !== 'switch' && f.kind !== 'admin' && f.kind !== 'price'
-/** Numbers of up to four bytes hold rates and limits. Balances and totals do not fit in there. */
-export const isSmall = (type: string): boolean => (SETTING_BYTES[type] ?? 0) <= 4
+/** A number too big to be a rate or a limit most of the time. Balances and totals are kept in these. */
+export const isBig = (f: Pick<SettingField, 'type'>): boolean => f.type !== 'pubkey' && (SETTING_BYTES[f.type] ?? 0) > 4
 
 const hex = (list: number[]) => Buffer.from(list).toString('hex')
 const RANK: Record<SettingKind, number> = { fee: 0, admin: 1, price: 2, switch: 3, limit: 4 }
@@ -190,7 +185,7 @@ export function settingsTypes(idl: any, moving: ReadonlySet<string> = new Set())
     const rates = RATE_LIST.test(name) && places.some(p => EXCHANGE.test(p.path))
     const found: SettingField[] = places.flatMap(p => {
       const kind = p.type === 'bytes' || p.path.length > 80 || !p.path ? null : kindOfField(p.path, p.type)
-      return kind && !(canMove({ type: p.type, kind }) && (moving.has(`${label}.${p.path}`) || (rates && !isSmall(p.type)))) ? [{ name: p.path, kind, at: p.at, type: p.type }] : []
+      return kind && !moving.has(`${label}.${p.path}`) && !(rates && isBig(p)) ? [{ name: p.path, kind, at: p.at, type: p.type }] : []
     })
     const few = found.length > MAX_SETTING_FIELDS ? [...found].sort((x, y) => RANK[x.kind] - RANK[y.kind] || x.at - y.at).slice(0, MAX_SETTING_FIELDS) : found
     const { spans, fields } = spansOf(few, places)

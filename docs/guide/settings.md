@@ -14,7 +14,7 @@ Many apps keep their settings in an account of their own on Solana. When you app
 
 Totals, balances and prices move with every trade. They are not settings, so they are left out. The same goes for the books of an app, such as what it still has to pay out, and for exchange rates that follow the market.
 
-A large number that changes three times in a day is left out as well, whatever its name says. An admin key, a price source or a switch never is, no matter how often it changes.
+A large number that changes three times in a day is left out as well, whatever its name says. For a rate, a switch or an address it takes twelve. Some addresses do move by themselves, such as the receiver of an app that pays whoever makes the next block.
 
 ## In the browser
 
