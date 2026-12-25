@@ -3,6 +3,7 @@ import type { Approval, LockRule } from 'clavis-sdk'
 import { useEffect, useRef, useState } from 'react'
 import { approveApp, changeRule } from '@/lib/approvals'
 import { day, length } from '@/lib/format'
+import { Over } from './Over'
 
 const HOUR = 3600
 export const EXACT: LockRule = { code: 'exact', key: false }
@@ -35,7 +36,7 @@ export function Rules({ name, start, action, onDone, onClose }: { name: string; 
     }
   }
   return (
-    <div className="over" role="dialog" aria-modal="true" aria-label={`Rules for ${name}`} onClick={e => e.target === e.currentTarget && onClose()} onKeyDown={e => e.key === 'Escape' && onClose()}>
+    <Over label={`Rules for ${name}`} onClose={onClose}>
       <div className="box rules" ref={box}>
         <h3>{name}</h3>
         <fieldset>
@@ -63,7 +64,7 @@ export function Rules({ name, start, action, onDone, onClose }: { name: string; 
         {error && <p className="err" role="alert">{error}</p>}
         <div className="cta"><button className="btn btn-ink" disabled={busy} onClick={() => void go()}>{busy ? 'Asking two Solana nodes' : action}</button><button className="tlink" onClick={onClose}>Cancel</button></div>
       </div>
-    </div>
+    </Over>
   )
 }
 

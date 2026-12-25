@@ -1,7 +1,7 @@
 'use client'
 import { type AppLabel, isAddress } from 'clavis-sdk'
 import { useRouter } from 'next/navigation'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { api } from '@/lib/client'
 import { short } from '@/lib/format'
 
@@ -12,6 +12,7 @@ export function SearchBox({ large, to = '/apps' }: { large?: boolean; /** Where 
   const [hits, setHits] = useState<{ for: string; list: AppLabel[]; failed?: boolean } | null>(null)
   const [at, setAt] = useState(0)
   const id = useId()
+  const form = useRef<HTMLFormElement>(null)
   const q = text.trim()
   useEffect(() => {
     if (q.length < 2) return
@@ -22,12 +23,16 @@ export function SearchBox({ large, to = '/apps' }: { large?: boolean; /** Where 
   }, [q])
   const show = q.length >= 2 && hits !== null
   const list = show ? hits.list : []
+  // on a phone the results would open under the keyboard, so the field goes to the top
+  useEffect(() => {
+    if (show && matchMedia('(max-width: 640px)').matches) form.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  }, [show])
   const go = (program: string) => {
     setText('')
     router.push(`${to}/${program}`)
   }
   return (
-    <form className={`find${large ? ' large' : ''}`} role="search" onSubmit={e => { e.preventDefault(); const a = list[at]?.program ?? (isAddress(q) ? q : null); if (a) go(a) }}>
+    <form ref={form} className={`find${large ? ' large' : ''}`} role="search" onSubmit={e => { e.preventDefault(); const a = list[at]?.program ?? (isAddress(q) ? q : null); if (a) go(a) }}>
       <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M9 3a6 6 0 1 0 0 12A6 6 0 0 0 9 3Zm4.3 10.3L17 17" /></svg>
       <input value={text} onChange={e => setText(e.target.value)} placeholder="Name or address of an app" aria-label="Find an app" role="combobox" aria-expanded={show} aria-controls={id} aria-autocomplete="list" spellCheck={false} autoComplete="off"
         onKeyDown={e => {

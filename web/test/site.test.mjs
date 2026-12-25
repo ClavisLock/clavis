@@ -280,8 +280,10 @@ const phonePage = async (path, script) => {
 const listOf = p => p.run(`JSON.parse(localStorage.getItem('clavis-approvals') ?? '{"apps":[]}').apps.map(a => [a.program, a.slot])`)
 
 test('the phone app has its own frame, a manifest, a worker, and fits every phone', { skip }, async () => {
-  const r = await fetch(`${site}/app`, { redirect: 'manual' })
-  assert.equal(new URL(r.headers.get('location'), site).pathname, '/app/home')
+  const to = async agent => new URL((await fetch(`${site}/app`, { redirect: 'manual', headers: { 'user-agent': agent } })).headers.get('location'), site).pathname
+  assert.equal(await to('Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) Mobile/15E148 Safari/604.1'), '/app/home')
+  assert.equal(await to('Mozilla/5.0 (Linux; Android 16; Pixel 10) Chrome/140 Mobile Safari/537.36'), '/app/home')
+  assert.equal(await to('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15'), '/phone')
   const manifest = await (await fetch(`${site}/app/manifest.webmanifest`)).json()
   assert.equal(manifest.start_url, '/app/home')
   assert.equal(manifest.scope, '/app/')
@@ -300,6 +302,19 @@ test('the phone app has its own frame, a manifest, a worker, and fits every phon
       assert.equal(await p.run(`document.querySelectorAll('footer, header.top').length`), 0)
       assert.deepEqual(p.problems, [], path)
     }
+  // the rules open over everything, and the button at their end can be pressed
+  await p.phone(375, 640)
+  await p.go(`${site}/app/apps/${stack.app}`)
+  await p.click('Rules')
+  await p.until(`!!document.querySelector('.over .rules')`)
+  await sleep(400)
+  for (const y of [0, 9999]) {
+    await p.run(`document.querySelector('.over .box').scrollTop = ${y}`)
+    assert.ok(await p.run(`(() => { const e = document.querySelector('.over .cta .btn'), r = e.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === e && r.bottom <= innerHeight })()`), 'the button of the rules is covered')
+  }
+  assert.ok(await p.run(`document.querySelector('.over .box').scrollTop`) > 50, 'the rules must scroll')
+  await p.click('Cancel')
+  await p.until(`!document.querySelector('.over')`)
   assert.equal(await p.until(`navigator.serviceWorker.getRegistration('/app/home').then(r => r?.scope)`), `${site}/app/`)
   await p.close()
 })

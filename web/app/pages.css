@@ -225,6 +225,9 @@ html[data-theme="dark"] .find li[aria-selected=true]{background:#28312A}
 
 /* windows */
 .over[role=dialog]{position:fixed;inset:0;z-index:60;background:rgba(10,12,9,.55);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);display:grid;place-items:center;padding:20px;overflow:auto;animation:in .2s}
+.over[role=dialog]{overscroll-behavior:contain}
+html:has(.over[role=dialog]),html:has(.ppick),html:has(.pscan){overflow:hidden}
+@media (max-width:640px){.over[role=dialog]{padding:12px 0 0;place-items:end stretch;overflow:hidden}.over .box{width:100%;max-height:calc(100dvh - 12px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:26px 20px 0;border-width:1px 0 0;border-radius:10px 10px 0 0}.over .box:not(.rules){padding-bottom:calc(24px + env(safe-area-inset-bottom))}.over .rules .cta{position:sticky;bottom:0;margin:0 -20px;padding:14px 20px calc(16px + env(safe-area-inset-bottom));background:var(--paper);border-top:1px solid var(--line)}.over .rules .cta .btn{flex:1;height:50px;justify-content:center}}
 @keyframes in{from{opacity:0}}
 .box{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:4px;width:min(520px,100%);padding:30px 32px 32px;box-shadow:0 60px 90px -30px rgba(0,0,0,.6)}
 .box h3{font-size:29px;margin-bottom:20px;overflow-wrap:anywhere}

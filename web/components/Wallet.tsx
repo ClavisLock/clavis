@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { short } from '@/lib/format'
 import { start, subscribe, type Wallet, wallets, withoutWallet } from '@/lib/wallets'
+import { Over } from './Over'
 
 interface State {
   address: string | null
@@ -64,7 +65,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     <Context value={value}>
       {children}
       {choose && (
-        <div className="over" role="dialog" aria-modal="true" aria-label="Choose a wallet" onClick={e => e.target === e.currentTarget && setChoose(false)} onKeyDown={e => e.key === 'Escape' && setChoose(false)}>
+        <Over label="Choose a wallet" onClose={() => setChoose(false)}>
           <div className="box">
             <h3>Choose a wallet</h3>
             <ul className="pick">
@@ -74,7 +75,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
             </ul>
             <button className="tlink" onClick={() => setChoose(false)}>Close</button>
           </div>
-        </div>
+        </Over>
       )}
     </Context>
   )

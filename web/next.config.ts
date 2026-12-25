@@ -9,7 +9,11 @@ const config: NextConfig = {
   reactStrictMode: true,
   experimental: { cpus: 3 },
   async redirects() {
-    return [{ source: '/app', destination: '/app/home', permanent: false }]
+    return [
+      // a phone opens the app, a computer the page with the code that brings it onto the phone
+      { source: '/app', has: [{ type: 'header', key: 'user-agent', value: '.*(Mobi|Android|iPhone|iPad).*' }], destination: '/app/home', permanent: false },
+      { source: '/app', destination: '/phone', permanent: false },
+    ]
   },
   async headers() {
     return [
