@@ -60,7 +60,7 @@ export default async function Page({ params }: Props) {
               <Boundary><YourLock program={e.app.program} name={e.app.name} slot={code || e.kind === 'settings' ? null : e.slot} reading={code} /></Boundary>
               <dl className="facts-l">
                 {code && e.level && e.level !== 'unknown' && <Fact name="Kind of change"><Link href="/docs/changes">{levelText(e.level)}</Link></Fact>}
-                <Fact name={e.kind === 'settings' ? 'Seen' : 'Went live'}>{moment(e.time)}</Fact>
+                <Fact name={e.kind === 'settings' ? (e.timeExact ? 'Changed' : 'Seen') : 'Went live'}>{moment(e.time)}</Fact>
                 {e.settings?.[0] && <Fact name="Kept in"><a className="tlink mono" href={`https://explorer.solana.com/address/${e.settings[0].account}`} rel="noreferrer">{short(e.settings[0].account)}</a></Fact>}
                 {e.uploadedAt && code && <Fact name="First uploaded">{e.time - e.uploadedAt < 5 ? 'right before' : `${length(e.time - e.uploadedAt)} earlier`}</Fact>}
                 {e.handedAt && code && <Fact name="Handed to the key">{length(e.time - e.handedAt)} earlier</Fact>}

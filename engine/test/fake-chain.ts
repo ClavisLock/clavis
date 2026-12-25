@@ -56,7 +56,7 @@ export class FakeChain {
       blockTime: Math.floor(this.time),
       transaction: {
         signatures: [signature],
-        message: { accountKeys: keys, header: { numRequiredSignatures: signers, numReadonlySignedAccounts: 0, numReadonlyUnsignedAccounts: 1 } as any, instructions: [{ programIdIndex: keys.indexOf(program), accounts: accounts.map(a => keys.indexOf(a)), data: base58encode(data) }] },
+        message: { accountKeys: keys, header: { numRequiredSignatures: signers, numReadonlySignedAccounts: 0, numReadonlyUnsignedAccounts: 1 }, instructions: [{ programIdIndex: keys.indexOf(program), accounts: accounts.map(a => keys.indexOf(a)), data: base58encode(data) }] },
       },
       meta: { err: null, logMessages: [`Program ${program} invoke [1]`, `Program ${program} success`], innerInstructions: [], ...more },
     })

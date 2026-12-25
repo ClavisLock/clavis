@@ -1,9 +1,11 @@
 import { gunzipSync, gzipSync } from 'node:zlib'
 import type { NodeTransaction } from './chain/loader-tx.ts'
-import type { SolanaNode } from './chain/node.ts'
+import { NodeError, type SolanaNode } from './chain/node.ts'
 import { type Db, now } from './db.ts'
 
 const PER_APP = 24
+/** What a node says when a slot has no block. */
+const NO_BLOCK = new Set([-32007, -32009])
 
 interface Block {
   blockTime: number | null
@@ -30,8 +32,15 @@ export function callsIn(logs: string[]): { apps: Set<string>; pairs: Set<string>
 
 /** Reads one recent block and learns from it: which apps people use, which apps rely on which, and a few transactions to test with. */
 export async function sampleBlock(db: Db, node: SolanaNode, slot: number): Promise<{ transactions: number; apps: string[] }> {
-  const block = await node.call<Block>('getBlock', [slot, { encoding: 'json', transactionDetails: 'full', maxSupportedTransactionVersion: 1, rewards: false, commitment: 'confirmed' }], 1)
-  return takeBlock(db, slot, block)
+  for (let back = 0; ; back++) {
+    try {
+      const block = await node.call<Block>('getBlock', [slot - back, { encoding: 'json', transactionDetails: 'full', maxSupportedTransactionVersion: 1, rewards: false, commitment: 'confirmed' }], 1)
+      return takeBlock(db, slot - back, block)
+    } catch (e) {
+      // some slots have no block, because nobody made one. The one before is as good.
+      if (back === 4 || !(e instanceof NodeError) || !NO_BLOCK.has(e.code ?? 0)) throw e
+    }
+  }
 }
 
 export function takeBlock(db: Db, slot: number, block: Block): { transactions: number; apps: string[] } {

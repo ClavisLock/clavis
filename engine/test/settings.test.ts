@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from 'vitest'
 import { pushText } from '../src/api/alerts.ts'
 import { createEngine, type Engine } from '../src/app.ts'
 import { readConfig } from '../src/config.ts'
-import { kindOfField, settingsTypes } from '../src/settings/layout.ts'
+import { canMove, kindOfField, settingsTypes } from '../src/settings/layout.ts'
 import { settingsText } from '../src/settings/index.ts'
 import { View } from '../src/view.ts'
 import { buildProgram } from './build.ts'
@@ -59,7 +59,32 @@ describe('finding the settings in an interface file', () => {
   test('numbers that move by themselves are not settings', () => {
     for (const name of ['total_fees', 'last_update', 'fee_growth_global', 'protocol_fees_owed', 'accrued_fee', 'fees_token_0', 'cumulative_volume']) expect(kindOfField(name, 'u64'), name).toBeNull()
     for (const [name, type, kind] of [['fee_rate', 'u32', 'fee'], ['max_open_interest', 'u64', 'limit'], ['pyth_feed', 'pubkey', 'price'], ['pending_admin', 'pubkey', 'admin'], ['is_paused', 'bool', 'switch']] as const) expect(kindOfField(name, type), name).toBe(kind)
+    // the books of an app, as they are called in apps on Solana
+    for (const name of ['base_side.fees.ledger.operator_claimable', 'base_side.fees.ledger.protocol_unpaid', 'quote_side.fees.ledger.operator_fraction_q64', 'quote_side.fees.junior.carry.swap_remainder_bps', 'fees.swap_buyback_fee_liability', 'fees.fee_auction.virtual_sold_reserve', 'fees.fee_auction.sold_rate_per_day', 'fees.interest_fraction_q64', 'accounting.performance_fees', 'conversion_rate', 'sol_exchange_rate']) expect(kindOfField(name, 'u64'), name).toBeNull()
+    for (const [name, kind] of [['ledger.max_fee_bps', 'fee'], ['min_claimable_limit', 'limit'], ['carry_fee_bps', 'fee'], ['liquidation_fee_exchange_portion_bps', 'fee'], ['claim_rate_limit', 'fee'], ['reserve_fee_bps', 'fee'], ['min_reserve_ratio', 'limit'], ['launch_rate_limit_max_fee_bps', 'fee']] as const) expect(kindOfField(name, 'u64'), name).toBe(kind)
     expect(settingsTypes(idl(), new Set(['Config.crank_rate']))[0]!.fields.map(f => f.name)).not.toContain('crank_rate')
+  })
+  test('a list of exchange rates keeps its switch and its small numbers, not the amounts worked out from the rates', () => {
+    const rates = [{ name: 'token_limit', type: 'u64' }, { name: 'conversion_rate', type: 'u64' }, { name: 'fee_bps', type: 'u16' }, { name: 'paused', type: 'bool' }, { name: 'admin', type: 'pubkey' }]
+    const of = (name: string, fields: unknown[]) => settingsTypes(idl([{ name: 'x', type: 'u8' }] as typeof FIELDS, [{ name, fields }]))[0]!.fields.map(f => f.name)
+    expect(of('GlobalRates', rates)).toEqual(['fee_bps', 'paused', 'admin'])
+    expect(of('GlobalConfig', rates)).toEqual(['token_limit', 'fee_bps', 'paused', 'admin'])
+  })
+  test('a reserve is a balance and not empty space, so it is never compared', () => {
+    const [t] = settingsTypes(idl([{ name: 'fee_bps', type: 'u16' }, { name: 'reserve', type: 'u64' }, { name: 'reserve_ratio', type: 'u16' }, { name: 'reserved', type: 'u32' }, { name: 'max_leverage', type: 'u16' }] as typeof FIELDS))
+    expect(t!.fields.map(f => f.name)).toEqual(['fee_bps', 'reserve_ratio', 'max_leverage'])
+    expect(t!.spans).toEqual([[8, 2], [18, 8]])
+  })
+  test('balances under a heading of fees do not push the real settings out', () => {
+    const books = Array.from({ length: 40 }, (_, i) => [{ name: `side_${i}`, type: { defined: { name: 'Fees' } } }]).flat()
+    const file = idl([{ name: 'x', type: 'u8' }] as typeof FIELDS, [{ name: 'GlobalState', fields: [...books, { name: 'volume', type: 'u64' }, { name: 'swap_fee_bps', type: 'u16' }, { name: 'max_leverage', type: 'u16' }] }])
+    file.types!.push({ name: 'Fees', type: { kind: 'struct', fields: [{ name: 'fee_liability', type: 'u64' }, { name: 'virtual_reserve', type: 'u128' }] } } as any)
+    expect(settingsTypes(file)[0]!.fields.map(f => f.name)).toEqual(['swap_fee_bps', 'max_leverage'])
+  })
+  test('an address, a switch or a price source is never taken for something that moves', () => {
+    for (const [type, kind] of [['pubkey', 'admin'], ['pubkey', 'price'], ['bool', 'switch'], ['u8', 'switch']] as const) expect(canMove({ type, kind })).toBe(false)
+    expect(canMove({ type: 'u64', kind: 'fee' })).toBe(true)
+    expect(settingsTypes(idl(), new Set(['Config.admin', 'Config.paused', 'Config.price_feed']))[0]!.fields.map(f => f.name)).toEqual(expect.arrayContaining(['admin', 'paused', 'price_feed']))
   })
   test('a hostile file does no harm', () => {
     const loop = { ...idl(), types: [{ name: 'Config', type: { kind: 'struct', fields: [{ name: 'fee', type: { defined: { name: 'Config' } } }] } }] }
@@ -117,6 +142,103 @@ describe('watching settings', () => {
     setSettings(chain, app, { fee: 60 })
     await e.settings.round()
     expect(news()[0]!.settings).toMatchObject([{ name: 'trade_fee_bps', from: '40', to: '60' }])
+  })
+  test('an admin key that goes back and forth all day stays in the lock, and does not fill the feed', async () => {
+    const { chain, e, news } = await start()
+    await e.settings.learn(app)
+    for (let i = 0; i < 20; i++) {
+      setSettings(chain, app, { admin: wallet(`admin ${i}`) })
+      await e.settings.round()
+    }
+    expect(news()).toHaveLength(12)
+    await e.settings.learn(app)
+    expect(e.settings.of(app).types[0]!.fields.map(f => f.name)).toContain('admin')
+    expect(e.settings.of(app).accounts[0]!.values).toContain(wallet('admin 19'))
+  })
+  test('a fee of two bytes that changes three times in a day is still a setting', async () => {
+    const { chain, e, news } = await start()
+    await e.settings.learn(app)
+    for (const fee of [40, 50, 60, 70]) {
+      setSettings(chain, app, { fee })
+      await e.settings.round()
+    }
+    expect(news()).toHaveLength(4)
+  })
+  test('after the rules changed, what is no setting leaves the feed, and what is one stays', async () => {
+    const { chain, e, news } = await start()
+    await e.settings.learn(app)
+    setSettings(chain, app, { fee: 40 })
+    await e.settings.round()
+    const real = news()[0]!
+    const wrong = { ...real.settings![0]!, name: 'ledger.operator_claimable', kind: 'fee', type: 'u64' }
+    const add = (slot: number, body: unknown[]) => {
+      const { lastInsertRowid } = e.db.prepare("insert into events (kind, program, slot, time, seen, live) values ('settings', ?, ?, ?, ?, 1)").run(app, slot, real.time, real.time)
+      e.db.prepare('insert into settings_changes (event, body) values (?, ?)').run(lastInsertRowid, JSON.stringify(body))
+    }
+    add(5, [wrong])
+    add(6, [wrong, real.settings![0]])
+    expect(news()).toHaveLength(3)
+    // a normal reading leaves the past alone
+    await e.settings.learn(app)
+    expect(news()).toHaveLength(3)
+    e.settings.renew()
+    expect(e.jobs.count()).toMatchObject({ settings: 1 })
+    await e.settings.learn(app)
+    expect(news().map(x => x.settings!.map(c => c.name))).toEqual([['trade_fee_bps'], ['trade_fee_bps']])
+    // once is enough
+    e.db.prepare('delete from jobs').run()
+    e.settings.renew()
+    expect(e.jobs.count()).toEqual({})
+  })
+  describe('the transaction behind a change', () => {
+    const changed = async (between: (chain: FakeChain) => void) => {
+      const s = await start()
+      await s.e.settings.learn(app)
+      s.chain.tick(30)
+      between(s.chain)
+      setSettings(s.chain, app, { fee: 500 })
+      await s.e.settings.round()
+      const { key } = s.e.db.prepare("select key from jobs where kind = 'settings-tx'").get() as { key: string }
+      return { ...s, trace: () => s.e.settings.trace(key) }
+    }
+    test('is named when there is exactly one', async () => {
+      let made = ''
+      const s = await changed(c => {
+        made = c.tx(app, [ADMIN, CONFIG], new Uint8Array([1]))
+        c.tick(20)
+      })
+      const seen = s.news()[0]!
+      expect(seen).toMatchObject({ signature: null, timeExact: false })
+      await s.trace()
+      expect(s.news()[0]).toMatchObject({ signature: made, timeExact: true })
+      expect(s.news()[0]!.time).toBeLessThan(s.chain.time - 15)
+    })
+    test('is not guessed when several can have done it', async () => {
+      const s = await changed(c => {
+        c.tx(app, [ADMIN, CONFIG], new Uint8Array([1]))
+        c.tx(app, [ADMIN, CONFIG], new Uint8Array([2]))
+      })
+      await s.trace()
+      expect(s.news()[0]).toMatchObject({ signature: null, timeExact: false })
+    })
+    test('is not one that failed, only read the account, or never called the app', async () => {
+      let made = ''
+      const s = await changed(c => {
+        c.tx(app, [ADMIN, CONFIG], new Uint8Array([1]), { err: { InstructionError: [0, 'Custom'] } })
+        c.tx(dev, [ADMIN, CONFIG], new Uint8Array([1]))
+        c.tx(app, [ADMIN, CONFIG], new Uint8Array([3]))
+        // the last account that is no signer is only read
+        c.txs.at(-1)!.transaction.message.header.numReadonlyUnsignedAccounts = 2
+        made = c.tx(app, [ADMIN, CONFIG], new Uint8Array([2]))
+      })
+      await s.trace()
+      expect(s.news()[0]!.signature).toBe(made)
+    })
+    test('is looked for again when the node does not have it yet', async () => {
+      const s = await changed(() => {})
+      await expect(s.trace()).rejects.toThrow('no transaction found')
+      expect(s.news()[0]!.signature).toBeNull()
+    })
   })
   test('an answer from a node that is behind changes nothing', async () => {
     const { chain, e, news } = await start()

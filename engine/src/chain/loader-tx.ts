@@ -6,7 +6,7 @@ export interface NodeTransaction {
   blockTime: number | null
   transaction: {
     signatures: string[]
-    message: { accountKeys: string[]; header: { numRequiredSignatures: number }; instructions: RawInstruction[] }
+    message: { accountKeys: string[]; header: { numRequiredSignatures: number; numReadonlySignedAccounts?: number; numReadonlyUnsignedAccounts?: number }; instructions: RawInstruction[] }
   }
   meta: {
     err: unknown
@@ -40,6 +40,15 @@ export interface FlatInstruction {
 }
 
 export const keysOf = (tx: NodeTransaction): string[] => [...tx.transaction.message.accountKeys, ...(tx.meta.loadedAddresses?.writable ?? []), ...(tx.meta.loadedAddresses?.readonly ?? [])]
+
+/** May this transaction write to the account at this place of `keysOf`? */
+export function writableAt(tx: NodeTransaction, i: number): boolean {
+  const { accountKeys, header: h } = tx.transaction.message
+  if (i < 0) return false
+  if (i < h.numRequiredSignatures) return i < h.numRequiredSignatures - (h.numReadonlySignedAccounts ?? 0)
+  if (i < accountKeys.length) return i < accountKeys.length - (h.numReadonlyUnsignedAccounts ?? 0)
+  return i < accountKeys.length + (tx.meta.loadedAddresses?.writable.length ?? 0)
+}
 
 /** Every instruction in the order it ran, those made by other apps included. */
 export function flatten(tx: NodeTransaction, only?: string): FlatInstruction[] {

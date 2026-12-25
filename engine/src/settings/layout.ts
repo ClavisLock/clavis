@@ -22,7 +22,14 @@ const WHOLE_APP = /(^|_)(global|program|protocol|main)(_|$)/
 const COLLECTED = /(^|_)fees?_(token|mint|amount|x|y|a|b|0|1|base|quote|sol|usdc?|lamports|balance)(_|$|\d)|_(a|b|x|y|base|quote)_fees?$|(^|_)amount_(x|y|a|b|0|1)$|(^|_)(protocol|fund|creator|lp|admin|platform|referral|partner|trading|swap)_fees$/
 /** Numbers that move by themselves, with every trade or with time. */
 const MOVES = /(^|_)(total|cumulative|accrued|accumulated|accumulator|collected|growth|last|latest|previous|volume|volumes|owed|pending|paid|claimed|earned|current|timestamp|slot|epoch|nonce|bump|bumps|padding|pad|unused|count|counter|counts|index|idx|id|liquidity|supply|balance|outstanding|available|borrowed|deposited|staked|unclaimed|uncollected|remaining|used|usage|spent|sequence|seq|next|started|updated|update|created|sum|realized|unrealized|stored|snapshot|checkpoint|historical|ema|twap|price|vol|volatility|sqrt|tick|won|won_by|lost|received|distributed|minted|burned|net|debt|shares|share_price)(_|$)/
-const RESERVED = /^(_|reserved?(_|\d|$)|__|padding|pad\d|unused|extra_space|future|space)/
+/** The books of an app: what it owes, what is left over from a division. A smallest or largest amount next to them is a setting again. */
+const BOOKS = /(^|_)(ledgers?|accruals?|accounting|remainders?|residuals?|residue|leftovers?|dust|unpaid|payables?|claimables?|liability|liabilities)(_|$)|(^|_)(reserves?(_(a|b|x|y|base|quote|\d))?|sold|sold_rate_per_[a-z]+|fraction_q\d+)$/
+const BOUND = /(^|_)(max|maximum|min|minimum|threshold|limit|cap)(_|$)/
+/** What one token is worth in another one. It follows the market. */
+const EXCHANGE = /(^|_)(conversion|exchange)_rates?(_|$)/
+/** An account that is a list of such rates. Its other big numbers are worked out from them. */
+const RATE_LIST = /(^|_)(rates|prices|quotes)$/
+const RESERVED = /^(_|reserved(_|\d|$)|__|padding|pad\d|unused|extra_space|future|space)/
 const FEE = /(^|_)(fee|fees|bps|rate|rates|royalty|royalties|tax|taxes|commission|spread|toll|cut|take|rake|penalty|charge|charges|basis_points|cashback)(_|$|s$)/
 const LIMIT = /(^|_)(max|maximum|min|minimum|cap|limit|limits|threshold|ceiling|floor|allowed|ltv|leverage|cooldown|delay|duration|lockup|period|timelock|f[a]ctor|weight|ratio|slippage|deviation|staleness|max_age|age|tolerance)(_|$)/
 const SWITCH = /(^|_)(paused?|is_paused|pausing|frozen|freeze|halted|halt|disabled?|enabled?|is_enabled|active|is_active|status|allow|whitelist|whitelisted|permissionless|permissioned|locked|kill|flags?)(_|$)|(^|_)(enable|disable|allow|pause)/
@@ -35,7 +42,7 @@ export function kindOfField(path: string, type: string): SettingKind | null {
   if (RESERVED.test(name)) return null
   if (type === 'pubkey') return PRICE.test(all) ? 'price' : ADMIN.test(name) || ADMIN.test(all) ? 'admin' : null
   if (type === 'bool') return SWITCH.test(name) || /^(is|has|can|allow|enable|disable|require|use)_/.test(name) ? 'switch' : FEE.test(name) ? 'fee' : null
-  if (MOVES.test(name)) return null
+  if (MOVES.test(name) || EXCHANGE.test(name) || (BOOKS.test(all) && !BOUND.test(name))) return null
   if (COLLECTED.test(name) && /^[ui](64|128|256)$/.test(type)) return null
   if (FEE.test(name)) return 'fee'
   if (LIMIT.test(name)) return 'limit'
@@ -108,6 +115,14 @@ function body(d: any, at: number, path: string, types: Map<string, any>, out: Pl
   return null
 }
 
+/**
+ * Can this be something that moves by itself? An address or a switch never is: somebody changed it, however often it happens. Were it
+ * left out after a few changes, moving it back and forth would be enough to make it disappear from every lock.
+ */
+export const canMove = (f: Pick<SettingField, 'type'> & { kind: SettingKind | null }): boolean => f.type !== 'pubkey' && f.type !== 'bool' && f.kind !== 'switch' && f.kind !== 'admin' && f.kind !== 'price'
+/** Numbers of up to four bytes hold rates and limits. Balances and totals do not fit in there. */
+export const isSmall = (type: string): boolean => (SETTING_BYTES[type] ?? 0) <= 4
+
 const hex = (list: number[]) => Buffer.from(list).toString('hex')
 const RANK: Record<SettingKind, number> = { fee: 0, admin: 1, price: 2, switch: 3, limit: 4 }
 
@@ -129,7 +144,7 @@ export function spansOf(fields: SettingField[], places: Place[]): { spans: [numb
     let at = from
     for (const p of places) {
       if (p.at + p.len <= from || p.at >= to || chosen.has(p.at)) continue
-      if (p.at > at || !(p.type === 'pubkey' || p.type === 'bool' || /(^|[._])(bump|bumps|padding|pad|reserved?|unused|version|_+)\d*(\[\d+\])?$/.test(p.path))) return false
+      if (p.at > at || !(p.type === 'pubkey' || p.type === 'bool' || /(^|[._])(bump|bumps|padding|pad|reserved|unused|version|_+)\d*(\[\d+\])?$/.test(p.path))) return false
       at = p.at + p.len
     }
     return at >= to
@@ -172,9 +187,10 @@ export function settingsTypes(idl: any, moving: ReadonlySet<string> = new Set())
     if (!tag || out.some(t => t.tag === tag)) continue
     const places: Place[] = []
     body(d, 8, '', types, places, 0)
+    const rates = RATE_LIST.test(name) && places.some(p => EXCHANGE.test(p.path))
     const found: SettingField[] = places.flatMap(p => {
       const kind = p.type === 'bytes' || p.path.length > 80 || !p.path ? null : kindOfField(p.path, p.type)
-      return kind && !moving.has(`${label}.${p.path}`) ? [{ name: p.path, kind, at: p.at, type: p.type }] : []
+      return kind && !(canMove({ type: p.type, kind }) && (moving.has(`${label}.${p.path}`) || (rates && !isSmall(p.type)))) ? [{ name: p.path, kind, at: p.at, type: p.type }] : []
     })
     const few = found.length > MAX_SETTING_FIELDS ? [...found].sort((x, y) => RANK[x.kind] - RANK[y.kind] || x.at - y.at).slice(0, MAX_SETTING_FIELDS) : found
     const { spans, fields } = spansOf(few, places)

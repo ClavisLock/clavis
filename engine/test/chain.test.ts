@@ -9,7 +9,7 @@ import { findHolder, holderText, savedHolder } from '../src/holders.ts'
 import { findName, imitates } from '../src/names.ts'
 import { anchorIdlAddress, cleanLink, readBuildRecord, readVerification, savedSource } from '../src/sources.ts'
 import { CodeStore } from '../src/store.ts'
-import { callsIn, samplesOf, takeBlock } from '../src/usage.ts'
+import { callsIn, sampleBlock, samplesOf, takeBlock } from '../src/usage.ts'
 import { fixture } from './build.ts'
 import { FakeChain, offCurve, wallet } from './fake-chain.ts'
 
@@ -206,4 +206,27 @@ describe('use and storage', () => {
     expect(() => store.path('../../etc/passwd')).toThrow()
     expect(store.get('00'.repeat(32))).toBeNull()
   })
+})
+
+test('a slot without a block is no problem, the one before is read', async () => {
+  const chain = new FakeChain()
+  const asked: number[] = []
+  const node = (empty: number, code = -32007) =>
+    new SolanaNode(['http://test-node'], [], async (_u, init) => {
+      const { params } = JSON.parse(String(init?.body)) as { params: [number] }
+      asked.push(params[0])
+      if (asked.length <= empty) return Response.json({ jsonrpc: '2.0', id: 1, error: { code, message: 'Slot was skipped, or missing due to ledger jump to recent snapshot' } })
+      return Response.json({ jsonrpc: '2.0', id: 1, result: { blockTime: chain.time, transactions: [] } })
+    }, 0)
+  const db = memory()
+  expect(await sampleBlock(db, node(2), 100)).toEqual({ transactions: 0, apps: [] })
+  expect(asked).toEqual([100, 99, 98])
+  // five in a row is something else, and another answer is never taken for an empty slot
+  asked.length = 0
+  await expect(sampleBlock(db, node(9), 100)).rejects.toThrow('skipped')
+  expect(asked).toHaveLength(5)
+  asked.length = 0
+  await expect(sampleBlock(db, node(9, -32602), 100)).rejects.toThrow()
+  expect(asked).toEqual([100])
+  db.close()
 })

@@ -12,7 +12,9 @@ Many apps keep their settings in an account of their own on Solana. When you app
 | Admin keys | who can change the settings, and where fees go |
 | Price sources | which price feed the app reads |
 
-Totals, balances and prices move with every trade. They are not settings, so they are left out.
+Totals, balances and prices move with every trade. They are not settings, so they are left out. The same goes for the books of an app, such as what it still has to pay out, and for exchange rates that follow the market.
+
+A large number that changes three times in a day is left out as well, whatever its name says. An admin key, a price source or a switch never is, no matter how often it changes.
 
 ## In the browser
 
@@ -54,6 +56,8 @@ print(clavis.lock(transaction).settings)
 ## Before and after
 
 Clavis reads the settings of the apps people use most every minute, and those of the others every ten minutes. Each change is an event in [the feed](/feed) with the value before and the value after. Alerts and [webhooks](/docs/webhooks) have the kind `settings` for it.
+
+Clavis also looks for the transaction that made the change. When exactly one can have done it, the event links to it and carries its time. When there are several, the event says when the change was seen and names none.
 
 ```bash
 curl "$CLAVIS_API/v1/feed?kinds=settings&limit=5"

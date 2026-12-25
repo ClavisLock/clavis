@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { addressBytes, base58decode, base58encode, findProgramAddress, UPGRADEABLE_LOADER } from '@clavis/core'
 import * as kit from '@solana/kit'
 import { FailedTransactionMetadata, LiteSVM } from 'litesvm'
-import { keysOf, type NodeTransaction, type TokenBalance } from '../chain/loader-tx.ts'
+import { keysOf, type NodeTransaction, type TokenBalance, writableAt } from '../chain/loader-tx.ts'
 
 /*
  * Runs one real transaction on two versions of an app's code, in a small local Solana, with the same accounts and the same clock.
@@ -138,17 +138,14 @@ export function reasonOf(error: string | null, flash: boolean, by?: string): NoR
 export function tryReplay(input: ReplayInput): Outcome {
   const { tx, program } = input
   const keys = keysOf(tx)
-  const m = tx.transaction.message as NodeTransaction['transaction']['message'] & { header: { numRequiredSignatures: number; numReadonlySignedAccounts: number; numReadonlyUnsignedAccounts: number } }
+  const m = tx.transaction.message
   const H = m.header
-  const fixed = m.accountKeys.length
-  const extraWritable = tx.meta.loadedAddresses?.writable.length ?? 0
   const signerSet = new Set(keys.slice(0, H.numRequiredSignatures))
-  const writableAt = (i: number) => (i < fixed ? (i < H.numRequiredSignatures ? i < H.numRequiredSignatures - H.numReadonlySignedAccounts : i < fixed - H.numReadonlyUnsignedAccounts) : i < fixed + extraWritable)
   const base = new Map(input.accounts.map(a => [a.address, a]))
 
   const top: Step[] = m.instructions.map(i => ({
     program: keys[i.programIdIndex]!,
-    accounts: i.accounts.map(a => ({ address: keys[a]!, signer: signerSet.has(keys[a]!), writable: writableAt(a) })),
+    accounts: i.accounts.map(a => ({ address: keys[a]!, signer: signerSet.has(keys[a]!), writable: writableAt(tx, a) })),
     data: base58decode(i.data),
   }))
   const inner = (tx.meta.innerInstructions ?? []).flatMap(g => g.instructions)

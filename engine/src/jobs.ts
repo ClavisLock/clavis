@@ -2,7 +2,7 @@ import { NodeError } from './chain/node.ts'
 import { type Db, now } from './db.ts'
 import { log, reason } from './log.ts'
 
-export type JobKind = 'save' | 'event' | 'history' | 'rebuild' | 'compare' | 'replay' | 'explain' | 'holder' | 'sources' | 'upload' | 'handover' | 'keymove' | 'wallet' | 'capture' | 'test' | 'settings'
+export type JobKind = 'save' | 'event' | 'history' | 'rebuild' | 'compare' | 'replay' | 'explain' | 'holder' | 'sources' | 'upload' | 'handover' | 'keymove' | 'wallet' | 'capture' | 'test' | 'settings' | 'settings-tx'
 
 /** Work that survives a restart. Lower priority numbers go first. The same job is kept once. */
 export class Jobs {

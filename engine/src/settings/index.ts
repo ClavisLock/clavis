@@ -1,13 +1,14 @@
 import { type AppSettings, base58encode, compareSettings, fromBase64, fromHex, readSpans, type SettingChange, settingLabel, settingText, type SettingsMap, settingValue, tagOf } from '@clavis/core'
+import { keysOf, type NodeTransaction, writableAt } from '../chain/loader-tx.ts'
 import type { SolanaNode } from '../chain/node.ts'
-import { type Db, now } from '../db.ts'
+import { type Db, getMeta, now, setMeta } from '../db.ts'
 import type { Jobs } from '../jobs.ts'
 import { log, reason } from '../log.ts'
 import { unpackIdl } from '../program/findings.ts'
 import { packedInterface } from '../sources.ts'
 import { samplesOf } from '../usage.ts'
 import type { EventRow } from '../watch.ts'
-import { type FoundType, settingsTypes } from './layout.ts'
+import { canMove, type FoundType, isSmall, settingsTypes } from './layout.ts'
 
 type Raw = { data: [string, string]; owner: string } | null
 interface Row {
@@ -23,8 +24,14 @@ interface Row {
 
 /** More accounts of one kind than this belong to people or pools, not to the app. */
 const MOST = 40
-/** A setting that changes this often in a day moves by itself, whatever its name says. */
+/** A big number that changes this often in a day moves by itself, whatever its name says. */
 const OFTEN = 3
+/** A small one is a rate or a limit most of the time, so it takes more than that. */
+const OFTEN_SMALL = 12
+/** Goes up when the rules in layout.ts change. Every app is read again then, and what is no setting any more leaves the feed. */
+const RULES = 2
+/** More transactions than this in between, and nobody can say which one made the change. */
+const CANDIDATES = 8
 const DAY = 86_400
 /** Apps whose settings are read every minute. The others are read every ten minutes. */
 const FIRST = 150
@@ -36,7 +43,20 @@ export class SettingsWatch {
   constructor(private readonly db: Db, private readonly node: SolanaNode, private readonly jobs: Jobs, private readonly onEvent: (e: EventRow) => void = () => {}) {}
 
   start() {
+    this.renew()
     void this.jobs.work('settings', p => this.learn(p), { tries: 2, pauseMs: 500 })
+    void this.jobs.work('settings-tx', k => this.trace(k), { tries: 4, pauseMs: 500 })
+  }
+
+  /** After the rules changed, all apps with settings are read again. */
+  renew() {
+    if (Number(getMeta(this.db, 'settings_rules') ?? 1) === RULES) return
+    const rows = this.db.prepare("select program from settings_types where body <> '[]'").all() as { program: string }[]
+    this.db.transaction(() => {
+      this.db.prepare("update settings_types set read_at = 0 where body <> '[]'").run()
+      for (const r of rows) this.jobs.add('settings', r.program, 2)
+      setMeta(this.db, 'settings_rules', RULES)
+    })()
   }
 
   /** Puts apps in line whose settings were never looked for, or whose interface may be another one by now. */
@@ -70,6 +90,9 @@ export class SettingsWatch {
     }
     const moving = new Set((this.db.prepare('select field from settings_moving where program = ?').all(program) as { field: string }[]).map(r => r.field))
     const all = settingsTypes(idl, moving)
+    // read for the first time under new rules: what was told and is no setting is taken back
+    if (idl && (this.db.prepare('select read_at from settings_types where program = ?').get(program) as { read_at: number } | undefined)?.read_at === 0)
+      this.strike(program, c => !!c.name && !all.find(t => t.name === c.of)?.fields.some(f => f.name === c.name))
     if (!all.length) {
       this.db.prepare('delete from settings_accounts where program = ?').run(program)
       return void save([])
@@ -127,16 +150,20 @@ export class SettingsWatch {
       if (!Array.isArray(r?.value) || r.value.length !== part.length) throw new Error('the node sent no accounts')
       const slot = r.context?.slot ?? 0
       const news = new Map<string, SettingChange[]>()
+      const since = new Map<string, number>()
       // asked for now and not before the node answered, because the layout may be a new one since
       const types = new Map<string, FoundType[]>()
       for (const p of part) if (!types.has(p.program)) types.set(p.program, this.types(p.program) ?? [])
       this.db.transaction(() => {
         part.forEach((p, k) => {
+          const before = (this.db.prepare('select slot from settings_accounts where address = ?').get(p.address) as { slot: number } | undefined)?.slot ?? slot
           const c = this.take(p.program, p.address, types.get(p.program) ?? [], r.value[k] ?? null, slot)
-          if (c.length) news.set(p.program, [...(news.get(p.program) ?? []), ...c])
+          if (!c.length) return
+          news.set(p.program, [...(news.get(p.program) ?? []), ...c])
+          since.set(p.program, Math.min(since.get(p.program) ?? before, before))
         })
       })()
-      for (const [program, changes] of news) this.tell(program, slot, changes)
+      for (const [program, changes] of news) this.tell(program, slot, changes, since.get(program)!)
     }
   }
 
@@ -163,27 +190,29 @@ export class SettingsWatch {
     }
     const changes = compareSettings(type, address, new Uint8Array(old.data), spans)
     put()
-    return changes.filter(c => c.name && !this.restless(program, `${type.name}.${c.name}`))
+    return changes.filter(c => c.name && !this.restless(program, `${type.name}.${c.name}`, c))
   }
 
-  /** Remembers the change. Something that changes all day long is no setting, and is left out from now on. */
-  private restless(program: string, field: string): boolean {
+  /** Remembers the change. A number that changes all day long is no setting, and is left out from now on. */
+  private restless(program: string, field: string, c: SettingChange): boolean {
     this.db.prepare('delete from settings_moves where time < ?').run(now() - DAY)
     this.db.prepare('insert into settings_moves (program, field, time) values (?, ?, ?)').run(program, field, now())
     const { n } = this.db.prepare('select count(*) n from settings_moves where program = ? and field = ?').get(program, field) as { n: number }
-    if (n < OFTEN) return false
+    // an address or a switch stays in every lock. After this many times in a day the feed has said enough about it.
+    if (!canMove(c)) return n > OFTEN_SMALL
+    if (n < (isSmall(c.type) ? OFTEN_SMALL : OFTEN)) return false
     if (this.db.prepare('insert or ignore into settings_moving (program, field) values (?, ?)').run(program, field).changes) {
-      this.forget(program, field)
+      this.strike(program, x => `${x.of}.${x.name}` === field)
       this.jobs.add('settings', program, 1)
     }
     return true
   }
 
-  /** Takes a field that turned out to be no setting out of what was already told about it. */
-  private forget(program: string, field: string) {
+  /** Takes what turned out to be no setting out of what was already told. */
+  private strike(program: string, wrong: (c: SettingChange) => boolean) {
     for (const e of this.db.prepare("select id from events where kind = 'settings' and program = ?").all(program) as { id: number }[]) {
       const all = this.changes(e.id)
-      const left = all.filter(c => `${c.of}.${c.name}` !== field)
+      const left = all.filter(c => !wrong(c))
       if (left.length === all.length) continue
       if (left.length) this.db.prepare('update settings_changes set body = ? where event = ?').run(JSON.stringify(left), e.id)
       else {
@@ -193,13 +222,43 @@ export class SettingsWatch {
     }
   }
 
-  private tell(program: string, slot: number, changes: SettingChange[]) {
+  private tell(program: string, slot: number, changes: SettingChange[], since: number) {
     const t = now()
     const r = this.db.prepare("insert or ignore into events (kind, program, slot, time, time_exact, seen, live) values ('settings', ?, ?, ?, 0, ?, 1)").run(program, slot, t, t)
     const e = this.db.prepare("select * from events where kind = 'settings' and program = ? and slot = ?").get(program, slot) as EventRow
     const before = r.changes ? [] : this.changes(e.id)
     this.db.prepare('insert into settings_changes (event, body) values (?, ?) on conflict (event) do update set body = excluded.body').run(e.id, JSON.stringify([...before, ...changes]))
+    if (since < slot) this.jobs.add('settings-tx', `${e.id}.${since}`, 3, 5)
     if (r.changes) this.onEvent(e)
+  }
+
+  /** Looks for the transaction that made a change. Only when there is exactly one that can have done it, it is named. */
+  async trace(key: string) {
+    const [id, since] = key.split('.').map(Number) as [number, number]
+    const e = this.db.prepare("select * from events where id = ? and kind = 'settings'").get(id) as EventRow | undefined
+    if (!e || e.signature) return
+    const accounts = [...new Set(this.changes(id).map(c => c.account))]
+    const made = new Map<string, NodeTransaction>()
+    for (const a of accounts) {
+      const list = await this.node.call<{ signature: string; slot: number; err: unknown }[]>('getSignaturesForAddress', [a, { limit: 200, commitment: 'confirmed' }], 2)
+      if (!Array.isArray(list)) throw new Error('the node sent no list')
+      const inside = list.filter(s => !s.err && s.slot > since && s.slot <= e.slot)
+      // an account every trade reads, or a list that does not reach back far enough
+      if (inside.length > CANDIDATES || (list.length === 200 && list.at(-1)!.slot > since)) return
+      let wrote = 0
+      for (const s of inside) {
+        const t = made.get(s.signature) ?? (await this.node.call<NodeTransaction | null>('getTransaction', [s.signature, { encoding: 'json', maxSupportedTransactionVersion: 1, commitment: 'confirmed' }], 2))
+        if (!t) throw new Error('the node does not have the transaction yet')
+        const keys = keysOf(t)
+        if (!keys.includes(e.program) || !writableAt(t, keys.indexOf(a))) continue
+        made.set(s.signature, t)
+        wrote++
+      }
+      if (!wrote) throw new Error('no transaction found that wrote to the account')
+    }
+    if (made.size !== 1) return
+    const [signature, t] = [...made][0]!
+    this.db.prepare('update events set signature = ?, time = coalesce(?, time), time_exact = ? where id = ?').run(signature, t.blockTime, t.blockTime ? 1 : 0, id)
   }
 
   changes(event: number): SettingChange[] {
