@@ -10,7 +10,7 @@ export interface Checked {
 }
 export const fine = (s: AppStatus) => s.status === 'same' || s.status === 'accepted'
 
-/** Compares approvals with Solana now, and again every minute while the page is open. */
+/** Compares approvals with Solana now, again every minute while the page is open, and when the page is looked at again. */
 export function useChecks(list: Approval[] | null): { checks: Checked[] | null; error: boolean; at: number; again: () => void } {
   const [result, set] = useState<{ of: Approval[]; checks: Checked[]; at: number } | null>(null)
   const [error, setError] = useState(false)
@@ -32,9 +32,12 @@ export function useChecks(list: Approval[] | null): { checks: Checked[] | null; 
     }
     void run()
     const t = setInterval(run, 60_000)
+    const look = () => { if (document.visibilityState === 'visible') void run() }
+    document.addEventListener('visibilitychange', look)
     return () => {
       off = true
       clearInterval(t)
+      document.removeEventListener('visibilitychange', look)
     }
   }, [list, round])
   const checks = !list ? null : !list.length ? [] : result ? result.checks.filter(c => list.includes(c.approval)) : null

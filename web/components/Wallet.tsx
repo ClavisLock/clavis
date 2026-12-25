@@ -86,9 +86,9 @@ export function ConnectButton({ className = 'btn btn-ink', text = 'Connect walle
   return (
     <span className="conn">
       {w.address ? (
-        <span className="chip"><i />{w.wallet?.name} <b className="mono">{short(w.address)}</b><button onClick={w.leave}>Disconnect</button></span>
+        <span className="chip"><i />{w.wallet?.name} <b className="mono">{short(w.address)}</b><button type="button" onClick={w.leave}>Disconnect</button></span>
       ) : (
-        <button className={className} onClick={w.connect} disabled={w.busy}>{w.busy ? 'Waiting for your wallet' : text}</button>
+        <button type="button" className={className} onClick={w.connect} disabled={w.busy}>{w.busy ? 'Waiting for your wallet' : text}</button>
       )}
       {w.error && <small className="err" role="alert">{w.error}</small>}
     </span>

@@ -58,7 +58,7 @@ export function TeamStart() {
         </div>
       )}
       <div className="half wide-l">
-        <form className="panel in form" onSubmit={e => { e.preventDefault(); void make() }}>
+        <form className="panel in form" onSubmit={e => { e.preventDefault(); void (wallet.address ? make() : wallet.connect()) }}>
           <h2 className="h2s">Make a team lock</h2>
           <label className="label" htmlFor="tn">Name of the list</label>
           <input id="tn" value={name} onChange={e => setName(e.target.value)} maxLength={60} placeholder="Treasury desk" />
@@ -105,9 +105,12 @@ export function Team({ id }: { id: string }) {
   useEffect(() => {
     const first = setTimeout(() => void load(), 0)
     const t = setInterval(() => void load(), 30_000)
+    const look = () => { if (document.visibilityState === 'visible') void load() }
+    document.addEventListener('visibilitychange', look)
     return () => {
       clearTimeout(first)
       clearInterval(t)
+      document.removeEventListener('visibilitychange', look)
     }
   }, [load])
 
@@ -135,7 +138,8 @@ export function Team({ id }: { id: string }) {
   }, [mine, list])
 
   if (!body) return <div className="quiet"><b>{error || 'Reading the list and checking every signature.'}</b>{error && <><p>Ask the person who sent the link, or make a list of your own.</p><Link className="btn btn-line" href="/teams">Team locks</Link></>}</div>
-  const put = (a: Approval[]) => { const p = new Set(a.map(x => x.program)); return [...body.approvals.filter(x => !p.has(x.program)), ...a] }
+  // an app that is signed again keeps its place on the list, a new one comes last
+  const put = (a: Approval[]) => { const p = new Map(a.map(x => [x.program, x])); const kept = body.approvals.map(x => { const n = p.get(x.program); p.delete(x.program); return n ?? x }); return [...kept, ...p.values()] }
   return (
     <>
       <div className="door">

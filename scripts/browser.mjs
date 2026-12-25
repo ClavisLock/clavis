@@ -25,7 +25,7 @@ export async function openBrowser(args = []) {
   if (!chrome) throw new Error('No Chromium found. Name one with CLAVIS_CHROME.')
   const port = await freePort()
   const dir = mkdtempSync(join(tmpdir(), 'clavis-browser-'))
-  const child = spawn(chrome, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--mute-audio', '--use-mock-keychain', ...args, 'about:blank'], { stdio: 'ignore' })
+  const child = spawn(chrome, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--mute-audio', '--disable-gpu', '--use-mock-keychain', ...args, 'about:blank'], { stdio: 'ignore' })
   let info
   for (let i = 0; i < 150 && !info; i++) info = await fetch(`http://127.0.0.1:${port}/json/version`).then(r => r.json()).catch(() => sleep(100))
   if (!info) {

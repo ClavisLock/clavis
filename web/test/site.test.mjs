@@ -201,6 +201,12 @@ test('a pasted transaction comes back with the lock', { skip }, async () => {
 
 test('a list for a team is made, signed and followed', { skip }, async () => {
   const p = await withWallet('/teams', false)
+  // connecting before anything is typed only connects, the form is not sent
+  await p.run(`localStorage.removeItem('clavis-wallet')`)
+  await p.go(`${site}/teams`)
+  await p.click('Connect wallet')
+  await p.until(`[...document.querySelectorAll('form button')].some(b => /sign and make it/i.test(b.textContent))`)
+  assert.equal(await p.run(`document.querySelectorAll('form [role=alert]').length`), 0)
   await p.type('input', 'Treasury desk')
   await p.until(`(() => { const b = [...document.querySelectorAll('main button, section button')].find(x => /connect wallet/i.test(x.textContent)); if (b) b.click(); return !b || true })()`)
   await p.until(`[...document.querySelectorAll('button')].some(b => /sign/i.test(b.textContent) && !b.disabled)`)
